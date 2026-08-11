@@ -1,0 +1,34 @@
+# Environment and credential files
+**/.env
+**/.env.*
+!**/.env.example
+**/auth.json
+**/key.properties
+**/local.properties
+**/*.jks
+**/*.keystore
+**/*.pem
+**/*.key
+
+# Local databases and runtime data
+**/*.sqlite
+**/*.sqlite3
+**/*.db
+**/*.log
+
+# Dependencies and generated files
+**/vendor/
+**/node_modules/
+**/.dart_tool/
+**/.pub-cache/
+**/build/
+**/coverage/
+**/.idea/
+**/.vscode/
+**/.phpunit.cache/
+**/.phpunit.result.cache
+**/tmp/
+
+# Operating system files
+**/.DS_Store
+**/Thumbs.db
