@@ -16,6 +16,21 @@ class CoilIdentityService
         }
 
         return DB::transaction(function () use ($line, $type, $parentRecordId, $user) {
+            $parentSerial = null;
+            if ($type === 'baby') {
+                $parentReservation = DB::table('coil_identity_reservations')
+                    ->where('record_id', $parentRecordId)
+                    ->where('coil_type', 'mother')
+                    ->lockForUpdate()
+                    ->first();
+                if (! $parentReservation) {
+                    throw ValidationException::withMessages([
+                        'parent_record_id' => 'The selected Mother Coil uses a legacy ID and cannot generate the new short Baby Coil ID.',
+                    ]);
+                }
+                $parentSerial = (int) $parentReservation->serial_number;
+            }
+
             DB::table('coil_id_sequences')->insertOrIgnore([
                 'production_line_id' => $line->id,
                 'coil_type' => $type,
@@ -36,10 +51,10 @@ class CoilIdentityService
             ]);
 
             $date = now()->format('dmy');
-            $serialText = str_pad((string) $serial, 6, '0', STR_PAD_LEFT);
+            $motherSerial = str_pad((string) ($type === 'mother' ? $serial : $parentSerial), 4, '0', STR_PAD_LEFT);
             $recordId = $type === 'mother'
-                ? "{$line->code}-MC-{$serialText}-{$date}"
-                : "{$line->code}-{$parentRecordId}-BC-{$serialText}-{$date}";
+                ? "{$line->code}-{$motherSerial}-{$date}"
+                : "{$line->code}-{$motherSerial}-".str_pad((string) $serial, 3, '0', STR_PAD_LEFT)."-{$date}";
 
             DB::table('coil_identity_reservations')->insert([
                 'record_id' => $recordId,

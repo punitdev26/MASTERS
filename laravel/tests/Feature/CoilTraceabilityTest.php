@@ -29,8 +29,8 @@ class CoilTraceabilityTest extends TestCase
             'production_line_id' => $line->id, 'coil_type' => 'mother',
         ])->assertCreated()->json('data.record_id');
 
-        $this->assertMatchesRegularExpression('/^PL07-MC-000001-\d{6}$/', $first);
-        $this->assertMatchesRegularExpression('/^PL07-MC-000002-\d{6}$/', $second);
+        $this->assertMatchesRegularExpression('/^PL07-0001-\d{6}$/', $first);
+        $this->assertMatchesRegularExpression('/^PL07-0002-\d{6}$/', $second);
 
         $this->withToken($token)->postJson('/api/v1/inventory', [
             'transaction_date' => now()->toDateString(), 'reference_number' => 'TRACE-MC-1',
@@ -42,7 +42,7 @@ class CoilTraceabilityTest extends TestCase
         $baby = $this->withToken($token)->postJson('/api/v1/coil-identities/reserve', [
             'production_line_id' => $line->id, 'coil_type' => 'baby', 'parent_record_id' => $first,
         ])->assertCreated()->json('data.record_id');
-        $this->assertMatchesRegularExpression('/^PL07-'.preg_quote($first, '/').'-BC-000001-\d{6}$/', $baby);
+        $this->assertMatchesRegularExpression('/^PL07-0001-001-\d{6}$/', $baby);
 
         $this->withToken($token)->postJson('/api/v1/inventory', [
             'transaction_date' => now()->toDateString(), 'reference_number' => 'TRACE-BC-1',

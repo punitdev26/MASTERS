@@ -204,7 +204,7 @@ POST /coil-identities/reserve
 }
 ```
 
-Mother Coil IDs use `LINECODE-MC-000001-DDMMYY`. Baby Coil IDs use `LINECODE-FULL_MOTHER_COIL_ID-BC-000001-DDMMYY`. Serial numbers are atomic, permanent, six digits, and incremental per production line and coil type; unused reservations are never reused. Send the returned ID as `record_id`. Baby Coil entries must also send the selected Mother Coil ID as `parent_record_id`. Laravel validates and consumes the reservation when the inventory entry is created.
+Mother Coil IDs use `LINE-MOTHER_SERIAL-DDMMYY`, for example `01-0002-130826`. Baby Coil IDs use `LINE-MOTHER_SERIAL-BABY_SERIAL-DDMMYY`, for example `01-0002-001-130826`. Mother serials use at least four digits and Baby serials use at least three digits. Serial numbers are atomic, permanent, and incremental per production line and coil type; unused reservations are never reused. Send the returned ID as `record_id`. Baby Coil entries also store the complete selected Mother Coil ID separately as `parent_record_id`, so the shorter visible ID does not lose backend traceability. Laravel validates and consumes the reservation when the inventory entry is created.
 
 Existing coil records retain their legacy IDs. A production line code cannot be changed after its first coil ID has been reserved.
 

@@ -38,8 +38,8 @@ class _FakeApi extends ApiService {
   }) async {
     reserveCoilIdCalls++;
     return coilType == 'mother'
-        ? 'PL01-MC-000001-130826'
-        : 'PL01-$parentRecordId-BC-000001-130826';
+        ? 'PL01-0001-130826'
+        : 'PL01-0001-001-130826';
   }
 
   @override
@@ -267,7 +267,7 @@ void main() {
       expect(api.inventoryCalls, hasLength(1));
       expect(api.inventoryCalls.single.category, 'mother_coil');
       expect(api.inventoryCalls.single.transactionId, 'TXN-LIVE-1');
-      expect(record.id, 'PL01-MC-000001-130826');
+      expect(record.id, 'PL01-0001-130826');
       expect(record.isTest, isFalse);
       expect(controller.lastLabelPreview?['id'], record.id);
       expect(hardware.printCalls, 0);
