@@ -16,7 +16,7 @@ class WeighbridgeEntry extends Model
         'external_id', 'weighbridge_id', 'receipt_number', 'truck_number',
         'driver_name', 'driver_phone', 'party_name', 'material_name',
         'entry_at', 'exit_at', 'gross_weight', 'tare_weight', 'net_weight',
-        'status', 'remarks', 'source', 'created_by',
+        'status', 'inventory_posting_required', 'remarks', 'source', 'created_by',
     ];
 
     protected $casts = [
@@ -25,6 +25,7 @@ class WeighbridgeEntry extends Model
         'gross_weight' => 'decimal:3',
         'tare_weight' => 'decimal:3',
         'net_weight' => 'decimal:3',
+        'inventory_posting_required' => 'boolean',
     ];
 
     public function weighbridge()
@@ -35,5 +36,26 @@ class WeighbridgeEntry extends Model
     public function creator()
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function inventoryTransactions()
+    {
+        return $this->hasMany(InventoryTransaction::class);
+    }
+
+    public function getInventoryPostingStatusAttribute(): string
+    {
+        if (! $this->inventory_posting_required) {
+            return 'not_required';
+        }
+        if ($this->status !== 'completed') {
+            return 'not_ready';
+        }
+
+        $count = array_key_exists('inventory_transactions_count', $this->attributes)
+            ? (int) $this->attributes['inventory_transactions_count']
+            : $this->inventoryTransactions()->count();
+
+        return $count > 0 ? 'posted' : 'pending';
     }
 }

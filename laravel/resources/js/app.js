@@ -145,6 +145,7 @@ $$('[data-edit-material]').forEach((button) => button.addEventListener('click', 
 $$('[data-edit-line]').forEach((button) => button.addEventListener('click', () => {
     const form = $('[data-line-form]'); const record = JSON.parse(button.dataset.record);
     setEditMode(form, record, button.dataset.action, 'Edit production line');
+    const code = form.querySelector('input[name="code"]'); if (code) code.value = record.code || '';
     $$('input[name="mother_coil_products[]"]', form).forEach((input) => input.checked = record.mother_coil_products.map(Number).includes(Number(input.value)));
     $$('input[name="dross_types[]"]', form).forEach((input) => input.checked = record.dross_types.map(Number).includes(Number(input.value)));
     openDrawer();

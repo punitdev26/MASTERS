@@ -9,7 +9,9 @@ use App\Models\ProductionLine;
 use App\Services\AuditService;
 use App\Services\StockService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class InventoryController extends Controller
 {
@@ -21,7 +23,7 @@ class InventoryController extends Controller
 
         return response()->json(['data' => [
             'categories' => collect(InventoryTransaction::CATEGORIES)->map(fn ($label, $key) => ['key' => $key, 'label' => $label])->values(),
-            'production_lines' => ProductionLine::where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'production_lines' => ProductionLine::where('is_active', true)->orderBy('name')->get(['id', 'name', 'code']),
             'items_by_category' => $items,
             'movement_types' => ['inward', 'produced', 'outward', 'used'],
         ]]);
@@ -36,10 +38,18 @@ class InventoryController extends Controller
             'search' => ['nullable', 'string', 'max:100'], 'per_page' => ['nullable', 'integer', 'between:1,100'],
         ]);
         $query = InventoryTransaction::with(['productionLine', 'weighbridgeEntry.weighbridge', 'transactionGroup'])->latest('transaction_date')->latest();
-        if (! empty($data['from'])) $query->whereDate('transaction_date', '>=', $data['from']);
-        if (! empty($data['to'])) $query->whereDate('transaction_date', '<=', $data['to']);
-        if (! empty($data['line'])) $query->where('production_line_id', $data['line']);
-        if (! empty($data['category'])) $query->where('stock_category', $data['category']);
+        if (! empty($data['from'])) {
+            $query->whereDate('transaction_date', '>=', $data['from']);
+        }
+        if (! empty($data['to'])) {
+            $query->whereDate('transaction_date', '<=', $data['to']);
+        }
+        if (! empty($data['line'])) {
+            $query->where('production_line_id', $data['line']);
+        }
+        if (! empty($data['category'])) {
+            $query->where('stock_category', $data['category']);
+        }
         if (! empty($data['search'])) {
             $query->where(function ($search) use ($data) {
                 $like = '%'.$data['search'].'%';
@@ -49,6 +59,7 @@ class InventoryController extends Controller
 
         $rows = $query->paginate($data['per_page'] ?? 20);
         $rows->through(fn ($row) => $this->transform($row));
+
         return response()->json($rows);
     }
 
@@ -65,9 +76,15 @@ class InventoryController extends Controller
             ->whereIn('movement_type', ['inward', 'produced'])
             ->whereNotNull('record_id')
             ->where('record_id', '!=', '');
-        if ($consumedIds->isNotEmpty()) $query->whereNotIn('record_id', $consumedIds);
-        if (! empty($data['production_line_id'])) $query->where('production_line_id', $data['production_line_id']);
-        if (! empty($data['item_id'])) $query->where('item_id', $data['item_id']);
+        if ($consumedIds->isNotEmpty()) {
+            $query->whereNotIn('record_id', $consumedIds);
+        }
+        if (! empty($data['production_line_id'])) {
+            $query->where('production_line_id', $data['production_line_id']);
+        }
+        if (! empty($data['item_id'])) {
+            $query->where('item_id', $data['item_id']);
+        }
 
         $rows = $query->latest('transaction_date')->latest()->paginate($data['per_page'] ?? 100);
         $rows->through(fn ($row) => $this->transform($row));
@@ -87,11 +104,13 @@ class InventoryController extends Controller
             'transaction_id' => ['nullable', 'string', 'max:100', 'exists:inventory_transaction_groups,transaction_id'],
             'reference_number' => ['required', 'string', 'max:100', 'unique:inventory_transactions,reference_number'],
             'record_id' => ['nullable', 'string', 'max:100', 'unique:inventory_transactions,record_id'],
+            'parent_record_id' => ['nullable', 'string', 'max:100'],
             'weighbridge_entry_id' => ['nullable', 'integer', 'exists:weighbridge_entries,id'],
             'invoice_number' => ['nullable', 'string', 'max:100'],
             'stock_category' => ['required', Rule::in(array_keys(InventoryTransaction::CATEGORIES))],
             'item_id' => ['required', 'integer'], 'production_line_id' => ['nullable', 'exists:production_lines,id'],
             'movement_type' => ['required', Rule::in(['inward', 'produced', 'outward', 'used'])],
+            'source_module' => ['nullable', 'string', 'max:50'],
             'quantity' => ['required', 'numeric', 'gt:0'], 'unit' => ['required', 'string', 'max:20'],
             'gross_weight' => ['nullable', 'numeric', 'min:0'],
             'tare_weight' => ['nullable', 'numeric', 'min:0'],
@@ -154,13 +173,45 @@ class InventoryController extends Controller
             return response()->json(['message' => 'Validation failed.', 'errors' => ['item_id' => ['The selected stock item is invalid.']]], 422);
         }
         if (in_array($data['movement_type'], ['outward', 'used'], true)) {
-            $available = StockService::currentStock($data['stock_category'], $data['item_id'], $data['production_line_id'] ?? null);
+            // Phase 1 treats Scrap Yard as the aggregate scrap bucket. The
+            // selected production line is destination metadata until physical
+            // inventory locations are introduced in Phase 2.
+            $stockLineId = $data['stock_category'] === 'scrap' && ($data['source_module'] ?? null) === 'scrap_yard_to_line'
+                ? null
+                : ($data['production_line_id'] ?? null);
+            $available = StockService::currentStock($data['stock_category'], $data['item_id'], $stockLineId);
             if ((float) $data['quantity'] > $available) {
                 return response()->json(['message' => 'Validation failed.', 'errors' => ['quantity' => ['Not enough stock. Available: '.number_format($available, 3).' '.$data['unit']]]], 422);
             }
         }
         $data['created_by'] = $request->user()->id;
-        $row = InventoryTransaction::create($data);
+        $row = DB::transaction(function () use ($data) {
+            $expectedType = match ($data['source_module'] ?? null) {
+                'line_output' => 'mother',
+                'baby_inward' => 'baby',
+                default => null,
+            };
+            $reservation = null;
+            if ($expectedType) {
+                if (empty($data['record_id'])) {
+                    throw ValidationException::withMessages(['record_id' => 'A server-generated Coil ID is required.']);
+                }
+                $reservation = DB::table('coil_identity_reservations')->where('record_id', $data['record_id'])->lockForUpdate()->first();
+                if (! $reservation || $reservation->consumed_at
+                    || $reservation->coil_type !== $expectedType
+                    || (int) $reservation->production_line_id !== (int) ($data['production_line_id'] ?? 0)
+                    || ($expectedType === 'baby' && $reservation->parent_record_id !== ($data['parent_record_id'] ?? null))) {
+                    throw ValidationException::withMessages(['record_id' => 'This Coil ID reservation is invalid, already used, or belongs to another production line.']);
+                }
+            }
+
+            $created = InventoryTransaction::create($data);
+            if ($reservation) {
+                DB::table('coil_identity_reservations')->where('id', $reservation->id)->update(['consumed_at' => now(), 'updated_at' => now()]);
+            }
+
+            return $created;
+        });
         AuditService::record('created', $row, ['reference' => $row->reference_number, 'source' => 'api']);
 
         return response()->json(['message' => 'Inventory movement recorded successfully.', 'data' => $this->transform($row->load(['productionLine', 'weighbridgeEntry.weighbridge', 'transactionGroup']))], 201);
@@ -172,7 +223,7 @@ class InventoryController extends Controller
 
         return [
             'id' => $row->id, 'transaction_id' => $row->transactionGroup?->transaction_id,
-            'record_id' => $row->record_id, 'date' => $row->transaction_date->format('Y-m-d'), 'reference' => $row->reference_number,
+            'record_id' => $row->record_id, 'parent_record_id' => $row->parent_record_id, 'date' => $row->transaction_date->format('Y-m-d'), 'reference' => $row->reference_number,
             'source_mother_coil_record_id' => $row->stock_category === 'baby_product' ? $this->sourceMotherCoilRecordId($row) : null,
             'invoice_number' => $row->invoice_number,
             'weighbridge_entry' => $row->weighbridgeEntry ? [
@@ -186,8 +237,12 @@ class InventoryController extends Controller
             ] : null,
             'category' => ['key' => $row->stock_category, 'label' => InventoryTransaction::CATEGORIES[$row->stock_category]],
             'item' => ['id' => $row->item_id, 'name' => StockService::itemName($row->stock_category, $row->item_id)],
-            'production_line' => $row->productionLine ? ['id' => $row->productionLine->id, 'name' => $row->productionLine->name] : null,
-            'movement_type' => $row->movement_type, 'quantity' => (float) $row->quantity, 'unit' => $row->unit,
+            'production_line' => $row->productionLine ? ['id' => $row->productionLine->id, 'name' => $row->productionLine->name, 'code' => $row->productionLine->code] : null,
+            'movement_type' => $row->movement_type,
+            'source_module' => $row->source_module,
+            'source_module_label' => $row->source_module_label,
+            'signed_quantity' => $row->signed_quantity,
+            'quantity' => (float) $row->quantity, 'unit' => $row->unit,
             'weights' => [
                 'gross_weight_kg' => $weights['gross_weight'] === null ? null : (float) $weights['gross_weight'],
                 'tare_weight_kg' => $weights['tare_weight'] === null ? null : (float) $weights['tare_weight'],
@@ -235,8 +290,13 @@ class InventoryController extends Controller
 
     private function sourceMotherCoilRecordId(InventoryTransaction $row): ?string
     {
+        if ($row->parent_record_id) {
+            return $row->parent_record_id;
+        }
         foreach ([$row->remarks, $row->invoice_number] as $value) {
-            if ($value && preg_match('/\bMC-[A-Z0-9]+(?:-[A-Z0-9]+)+\b/i', $value, $match)) return strtoupper($match[0]);
+            if ($value && preg_match('/\bMC-[A-Z0-9]+(?:-[A-Z0-9]+)+\b/i', $value, $match)) {
+                return strtoupper($match[0]);
+            }
         }
 
         return null;

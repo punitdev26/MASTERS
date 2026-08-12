@@ -1,6 +1,6 @@
 <x-layouts.app title="Inventory · Master India">
     @php
-        $activeFilters = collect(['from','to','line','category','search'])->filter(fn ($key) => request()->filled($key))->count();
+        $activeFilters = collect(['from','to','line','category','movement','source','search'])->filter(fn ($key) => request()->filled($key))->count();
     @endphp
     <div class="inventory-page">
         <section class="master-hero inventory-hero">
@@ -22,6 +22,8 @@
                 <label><span>To date</span><input type="date" name="to" value="{{ request('to') }}"></label>
                 <label><span>Production line</span><select name="line"><option value="">All lines</option>@foreach($lines as $line)<option value="{{ $line->id }}" @selected(request('line') == $line->id)>{{ $line->name }}</option>@endforeach</select></label>
                 <label><span>Stock category</span><select name="category"><option value="">All categories</option>@foreach(\App\Models\InventoryTransaction::CATEGORIES as $key => $label)<option value="{{ $key }}" @selected(request('category') === $key)>{{ $label }}</option>@endforeach</select></label>
+                <label><span>Movement</span><select name="movement"><option value="">All movements</option>@foreach(['inward' => 'Inward (+)', 'produced' => 'Produced (+)', 'outward' => 'Outward (−)', 'used' => 'Used (−)'] as $key => $label)<option value="{{ $key }}" @selected(request('movement') === $key)>{{ $label }}</option>@endforeach</select></label>
+                <label><span>Source module</span><select name="source"><option value="">All modules</option>@foreach($sourceModules as $source)<option value="{{ $source }}" @selected(request('source') === $source)>{{ \App\Models\InventoryTransaction::SOURCE_MODULES[$source] ?? str($source)->replace('_',' ')->title() }}</option>@endforeach</select></label>
                 <label class="search-field"><span>Search</span><input type="search" name="search" value="{{ request('search') }}" placeholder="Reference or item"></label>
                 <button class="button primary filter-submit" type="submit">Apply filters</button><a href="{{ route('inventory.index') }}" class="button ghost">Reset</a>
             </form>
@@ -37,9 +39,9 @@
 
         <section class="panel inventory-data-panel ledger-panel" id="movement-ledger">
             <div class="panel-heading inventory-panel-heading"><div><p class="eyebrow">Transaction ledger</p><h2>Inventory movements</h2><span>Every inward, production, outward, and usage entry.</span></div><span class="record-count ledger-count">{{ $transactions->total() }} records</span></div>
-            <div class="table-wrap"><table class="data-table inventory-table ledger-table"><thead><tr><th>Date</th><th>Reference</th><th>Category / Item</th><th>Production line</th><th>Movement</th><th class="number">Quantity</th><th>Remarks</th></tr></thead><tbody>
-                @forelse($transactions as $row)<tr><td><span class="transaction-date">{{ $row->transaction_date->format('d') }}<small>{{ $row->transaction_date->format('M Y') }}</small></span></td><td><strong class="reference-code">{{ $row->reference_number }}</strong></td><td><div class="inventory-item"><small>{{ \App\Models\InventoryTransaction::CATEGORIES[$row->stock_category] }}</small><strong>{{ $row->item_name }}</strong></div></td><td><span class="line-label">{{ $row->productionLine?->name ?? '—' }}</span></td><td><span class="movement-badge {{ in_array($row->movement_type, ['outward','used']) ? 'out' : 'in' }}"><i></i>{{ ucfirst($row->movement_type) }}</span></td><td class="number closing-stock"><strong>{{ number_format($row->quantity, 3) }}</strong><small>{{ $row->unit }}</small></td><td class="max-w-xs"><span class="remarks-text">{{ $row->remarks ?: '—' }}</span></td></tr>
-                @empty<tr><td colspan="7"><x-empty-state title="No transactions found" /></td></tr>@endforelse
+            <div class="table-wrap"><table class="data-table inventory-table ledger-table"><thead><tr><th>Date</th><th>Reference</th><th>Category / Item</th><th>Production line</th><th>Source module</th><th>Movement</th><th class="number">Inventory effect</th><th>Remarks</th></tr></thead><tbody>
+                @forelse($transactions as $row)@php($isMinus = in_array($row->movement_type, ['outward','used']))<tr><td><span class="transaction-date">{{ $row->transaction_date->format('d') }}<small>{{ $row->transaction_date->format('M Y') }}</small></span></td><td><strong class="reference-code">{{ $row->reference_number }}</strong></td><td><div class="inventory-item"><small>{{ \App\Models\InventoryTransaction::CATEGORIES[$row->stock_category] }}</small><strong>{{ $row->item_name }}</strong></div></td><td><span class="line-label">{{ $row->productionLine?->name ?? '—' }}</span></td><td><span class="line-label">{{ $row->source_module_label }}</span></td><td><span class="movement-badge {{ $isMinus ? 'out' : 'in' }}"><i></i>{{ ucfirst($row->movement_type) }}</span></td><td class="number {{ $isMinus ? 'negative' : 'positive' }}"><strong>{{ $isMinus ? '−' : '+' }}{{ number_format($row->quantity, 3) }}</strong><small>{{ $row->unit }}</small></td><td class="max-w-xs"><span class="remarks-text">{{ $row->remarks ?: '—' }}</span></td></tr>
+                @empty<tr><td colspan="8"><x-empty-state title="No transactions found" /></td></tr>@endforelse
             </tbody></table></div>
             <div class="pagination-wrap">{{ $transactions->links() }}</div>
         </section>

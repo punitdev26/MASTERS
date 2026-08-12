@@ -33,10 +33,10 @@ class DatabaseSeeder extends Seeder
         $drossWhite = DrossItem::create(['name' => 'Furnace White Dross', 'dross_type_id' => $white->id]);
         $drossBlack = DrossItem::create(['name' => 'Remelt Black Dross', 'dross_type_id' => $black->id]);
 
-        $lineOne = ProductionLine::create(['name' => 'Line 01 · Slitting']);
+        $lineOne = ProductionLine::create(['name' => 'Line 01 · Slitting', 'code' => 'PL01']);
         $lineOne->motherCoilProducts()->sync([$motherStandard->id, $motherPremium->id]);
         $lineOne->drossTypes()->sync([$white->id]);
-        $lineTwo = ProductionLine::create(['name' => 'Line 02 · Recoiling']);
+        $lineTwo = ProductionLine::create(['name' => 'Line 02 · Recoiling', 'code' => 'PL02']);
         $lineTwo->motherCoilProducts()->sync([$motherStandard->id]);
         $lineTwo->drossTypes()->sync([$white->id, $black->id]);
 

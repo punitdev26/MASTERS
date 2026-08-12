@@ -120,6 +120,58 @@ class ApiService {
     return ApiItem.fromJson(Map<String, dynamic>.from(data));
   }
 
+  Future<List<ApiItem>> loadProductionLines(String token) async {
+    final response = await _client.get(
+      Uri.parse('$masterIndiaApiUrl/production-lines?per_page=100'),
+      headers: _headers(token),
+    );
+    final body = _json(response);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(
+        _error(body, 'Unable to load production line IDs.'),
+        response.statusCode,
+      );
+    }
+    final page = body['data'];
+    final rows = page is List ? page : const [];
+    return rows
+        .whereType<Map>()
+        .map((row) => ApiItem.fromJson(Map<String, dynamic>.from(row)))
+        .toList();
+  }
+
+  Future<String> reserveCoilId({
+    required String token,
+    required int productionLineId,
+    required String coilType,
+    String? parentRecordId,
+  }) async {
+    final response = await _client.post(
+      Uri.parse('$masterIndiaApiUrl/coil-identities/reserve'),
+      headers: _headers(token, json: true),
+      body: jsonEncode({
+        'production_line_id': productionLineId,
+        'coil_type': coilType,
+        'parent_record_id': ?parentRecordId,
+      }),
+    );
+    final body = _json(response);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(
+        _error(body, 'Unable to generate the Coil ID.'),
+        response.statusCode,
+      );
+    }
+    final data = body['data'] is Map
+        ? Map<String, dynamic>.from(body['data'] as Map)
+        : body;
+    final recordId = '${data['record_id'] ?? ''}'.trim();
+    if (recordId.isEmpty) {
+      throw const ApiException('The server returned an empty Coil ID.');
+    }
+    return recordId;
+  }
+
   Future<String> startTransactionGroup({
     required String token,
     required String transactionId,
@@ -181,8 +233,10 @@ class ApiService {
     double? quantity,
     bool includeTransaction = true,
     String? remarks,
+    String? sourceModule,
     int? weighbridgeEntryId,
     String? transactionId,
+    String? parentRecordId,
   }) async {
     final movementQuantity = quantity ?? record.net;
     final movementRemarks =
@@ -203,10 +257,13 @@ class ApiService {
           'transaction_date': DateTime.now().toIso8601String().substring(0, 10),
           'reference_number': referenceNumber ?? record.receipt,
           'record_id': groupedRecordId,
+          'parent_record_id': ?parentRecordId,
           'stock_category': stockCategory,
           'item_id': itemId,
           'production_line_id': productionLineId,
           'movement_type': movementType,
+          if (sourceModule != null && sourceModule.isNotEmpty)
+            'source_module': sourceModule,
           'quantity': movementQuantity,
           'gross_weight': groupedGross,
           'tare_weight': groupedTare,
@@ -223,7 +280,7 @@ class ApiService {
         );
       }
       if (includeTransaction) {
-        await _savePrivateTransaction(
+        await saveOperationalRecord(
           token: token,
           record: record,
           transactionId: transactionId,
@@ -248,6 +305,9 @@ class ApiService {
         'item_id': itemId,
         'production_line_id': productionLineId,
         'movement_type': movementType,
+        if (sourceModule != null && sourceModule.isNotEmpty)
+          'source_module': sourceModule,
+        'parent_record_id': ?parentRecordId,
         'quantity': movementQuantity,
         'unit': 'kg',
         if (includeTransaction) '_transaction': record.toJson(),
@@ -263,10 +323,10 @@ class ApiService {
     }
   }
 
-  Future<void> _savePrivateTransaction({
+  Future<void> saveOperationalRecord({
     required String token,
     required WeightRecord record,
-    required String transactionId,
+    String? transactionId,
   }) async {
     try {
       await _client.post(
@@ -274,7 +334,8 @@ class ApiService {
         headers: _headers(token, json: true),
         body: jsonEncode({
           ...record.toJson(),
-          'metadata': {'transaction_id': transactionId},
+          if (transactionId != null && transactionId.isNotEmpty)
+            'metadata': {'transaction_id': transactionId},
         }),
       );
     } catch (_) {
@@ -348,6 +409,7 @@ class ApiService {
     required double tare,
     required String status,
     required String remarks,
+    bool inventoryPostingRequired = true,
   }) async {
     final response = await _client.post(
       Uri.parse('$masterIndiaApiUrl/weighbridge-entries'),
@@ -366,6 +428,7 @@ class ApiService {
         'gross_weight': gross,
         'tare_weight': tare,
         'status': status,
+        'inventory_posting_required': inventoryPostingRequired,
         'remarks': remarks,
       }),
     );

@@ -248,7 +248,10 @@ class DashboardPage extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           RecordTable(
-            records: controller.records.take(8).toList(),
+            records: controller.records
+                .where((record) => record.isTest == controller.testMode)
+                .take(8)
+                .toList(),
             title: 'Recent operations',
             transactions: controller.inventoryTransactions,
           ),
@@ -341,13 +344,17 @@ class _TruckEntryPageState extends State<TruckEntryPage> {
               variant: variant,
               truck: truck.text,
               weighbridge: weighbridge,
-              weight: widget.controller.hardwareState.liveWeight,
+              weight: widget.controller.liveWeight,
             ),
           ),
         ),
         TruckDetailsTable(
           records: widget.controller.records
-              .where((r) => r.type == 'Truck Entry')
+              .where(
+                (r) =>
+                    r.type == 'Truck Entry' &&
+                    r.isTest == widget.controller.testMode,
+              )
               .toList(),
           apiEntries: widget.controller.weighbridgeEntries,
           title: 'Truck entry records',
@@ -396,7 +403,11 @@ class _TruckExitPageState extends State<TruckExitPage> {
         .map((entry) => entry.receipt)
         .toSet();
     final exitedReceipts = widget.controller.records
-        .where((item) => item.type == 'Truck Exit')
+        .where(
+          (item) =>
+              item.type == 'Truck Exit' &&
+              item.isTest == widget.controller.testMode,
+        )
         .map((item) => item.sourceReceipt)
         .whereType<String>()
         .toSet();
@@ -404,6 +415,7 @@ class _TruckExitPageState extends State<TruckExitPage> {
         .where(
           (item) =>
               item.type == 'Truck Entry' &&
+              item.isTest == widget.controller.testMode &&
               !completedReceipts.contains(item.receipt) &&
               !exitedReceipts.contains(item.receipt),
         )
@@ -489,14 +501,18 @@ class _TruckExitPageState extends State<TruckExitPage> {
               mode: mode,
               dispatchType: dispatchType,
               customer: customer,
-              exitWeight: widget.controller.hardwareState.liveWeight,
+              exitWeight: widget.controller.liveWeight,
             ),
           ),
         ),
         RecordTable(records: inbound, title: 'Available truck entries'),
         TruckDetailsTable(
           records: widget.controller.records
-              .where((item) => item.type == 'Truck Exit')
+              .where(
+                (item) =>
+                    item.type == 'Truck Exit' &&
+                    item.isTest == widget.controller.testMode,
+              )
               .toList(),
           apiEntries: widget.controller.weighbridgeEntries,
           title: 'Truck exit records',
@@ -583,14 +599,25 @@ class _ScrapPageState extends State<ScrapPage> {
               invoice: 'INTERNAL',
               material: material,
               variant: '$mode · $line',
-              gross: widget.controller.hardwareState.liveWeight,
+              gross: widget.controller.liveWeight,
               tare: _tare(tare),
+              inventoryMovement: mode == 'Scrap yard to line'
+                  ? 'used'
+                  : 'produced',
+              inventorySourceModule: mode == 'Scrap yard to line'
+                  ? 'scrap_yard_to_line'
+                  : 'line_to_scrap_yard',
+              inventoryRemarks: '$mode · $line · $material',
             ),
           ),
         ),
         RecordTable(
           records: widget.controller.records
-              .where((r) => r.type == 'Scrap Weight')
+              .where(
+                (r) =>
+                    r.type == 'Scrap Weight' &&
+                    r.isTest == widget.controller.testMode,
+              )
               .toList(),
           title: 'Scrap weighing records',
           transactions: widget.controller.inventoryTransactions,
@@ -671,14 +698,18 @@ class _DrossPageState extends State<DrossPage> {
               invoice: 'DROSS',
               material: dross,
               variant: line,
-              gross: widget.controller.hardwareState.liveWeight,
+              gross: widget.controller.liveWeight,
               tare: _tare(tare),
             ),
           ),
         ),
         RecordTable(
           records: widget.controller.records
-              .where((r) => r.type == 'Dross Weight')
+              .where(
+                (r) =>
+                    r.type == 'Dross Weight' &&
+                    r.isTest == widget.controller.testMode,
+              )
               .toList(),
           title: 'Dross records',
           transactions: widget.controller.inventoryTransactions,
@@ -771,23 +802,27 @@ class _LineOutputPageState extends State<LineOutputPage> {
           saving:
               widget.controller.saving || widget.controller.transactionUpdating,
           enabled: widget.controller.activeTransactionId('Line Output') != null,
-          onSave: () => _save(
-            context,
-            () => widget.controller.saveRecord(
-              type: 'Line Output',
-              invoice: coil,
-              material: alloy,
-              variant: line,
-              gross: widget.controller.hardwareState.liveWeight,
+          onSave: () => _save(context, () {
+            if (selectedLine == null) {
+              throw ApiException('Select a production line.');
+            }
+            return widget.controller.saveLineOutput(
+              line: selectedLine,
+              coil: coil,
+              alloy: alloy,
+              gross: widget.controller.liveWeight,
               tare: _tare(tare),
-              print: true,
               labelFormat: labelFormat,
-            ),
-          ),
+            );
+          }),
         ),
         RecordTable(
           records: widget.controller.records
-              .where((r) => r.type == 'Line Output')
+              .where(
+                (r) =>
+                    r.type == 'Line Output' &&
+                    r.isTest == widget.controller.testMode,
+              )
               .toList(),
           title: 'Mother coil outputs',
           transactions: widget.controller.inventoryTransactions,
@@ -946,7 +981,11 @@ class _DispatchPageState extends State<DispatchPage> {
         ),
         RecordTable(
           records: widget.controller.records
-              .where((r) => r.type == 'Dispatch')
+              .where(
+                (r) =>
+                    r.type == 'Dispatch' &&
+                    r.isTest == widget.controller.testMode,
+              )
               .toList(),
           title: 'Dispatch records',
           transactions: widget.controller.inventoryTransactions,
@@ -1069,7 +1108,7 @@ class _BabyInwardPageState extends State<BabyInwardPage> {
                 for (final parameter in parameters)
                   parameter.name: parameterSelections[parameter.name]!,
               },
-              gross: widget.controller.hardwareState.liveWeight,
+              gross: widget.controller.liveWeight,
               tare: _tare(tare),
               labelFormat: labelFormat,
             );
@@ -1077,7 +1116,11 @@ class _BabyInwardPageState extends State<BabyInwardPage> {
         ),
         RecordTable(
           records: widget.controller.records
-              .where((r) => r.type == 'Baby Inward')
+              .where(
+                (r) =>
+                    r.type == 'Baby Inward' &&
+                    r.isTest == widget.controller.testMode,
+              )
               .toList(),
           title: 'Baby inward records',
           transactions: widget.controller.inventoryTransactions,
@@ -1261,13 +1304,19 @@ class TruckWeightPanel extends StatelessWidget {
                     title: 'Weighing section',
                   ),
                 ),
-                _ScaleStatus(state: state),
+                _ScaleStatus(state: state, testMode: controller.testMode),
               ],
             ),
             const SizedBox(height: 14),
+            if (controller.testMode) ...[
+              _TestWeightField(controller: controller),
+              const SizedBox(height: 12),
+            ],
             _WeightBox(
               title: title,
-              value: state.scaleConnected ? _weight(state.liveWeight) : '—',
+              value: controller.weightAvailable
+                  ? _weight(controller.liveWeight)
+                  : '—',
               color: const Color(0xFF193E2D),
               valueColor: Colors.white,
               caption: 'Continuous live truck weight',
@@ -1310,17 +1359,21 @@ class WeightPanel extends StatelessWidget {
                       title: 'Weighing section',
                     ),
                   ),
-                  _ScaleStatus(state: state),
+                  _ScaleStatus(state: state, testMode: controller.testMode),
                 ],
               ),
               const SizedBox(height: 14),
+              if (controller.testMode) ...[
+                _TestWeightField(controller: controller),
+                const SizedBox(height: 12),
+              ],
               Row(
                 children: [
                   Expanded(
                     flex: hasTare ? 1 : 2,
                     child: _WeightBox(
                       title: 'Gross weight',
-                      value: state.scaleConnected ? _weight(gross) : '—',
+                      value: controller.weightAvailable ? _weight(gross) : '—',
                       color: hasTare
                           ? const Color(0xFFF1FAF5)
                           : const Color(0xFF193E2D),
@@ -1413,17 +1466,58 @@ class WeightPanel extends StatelessWidget {
 }
 
 class _ScaleStatus extends StatelessWidget {
-  const _ScaleStatus({required this.state});
+  const _ScaleStatus({required this.state, required this.testMode});
   final HardwareState state;
+  final bool testMode;
   @override
   Widget build(BuildContext context) => Chip(
     avatar: Icon(
       Icons.circle,
       size: 9,
-      color: state.scaleConnected ? Colors.green : Colors.grey,
+      color: testMode || state.scaleConnected ? Colors.orange : Colors.grey,
     ),
     label: Text(
-      state.scaleConnected ? 'Live from ${state.scaleName}' : 'Scale offline',
+      testMode
+          ? 'TEST · Manual weight'
+          : state.scaleConnected
+          ? 'Live from ${state.scaleName}'
+          : 'Scale offline',
+    ),
+  );
+}
+
+class _TestWeightField extends StatefulWidget {
+  const _TestWeightField({required this.controller});
+  final AppController controller;
+
+  @override
+  State<_TestWeightField> createState() => _TestWeightFieldState();
+}
+
+class _TestWeightFieldState extends State<_TestWeightField> {
+  late final TextEditingController input = TextEditingController(
+    text: widget.controller.liveWeight > 0
+        ? widget.controller.liveWeight.toStringAsFixed(3)
+        : '',
+  );
+
+  @override
+  void dispose() {
+    input.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    controller: input,
+    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    onChanged: (value) =>
+        widget.controller.setTestWeight(double.tryParse(value) ?? 0),
+    decoration: const InputDecoration(
+      labelText: 'Manual gross/live weight (Test Mode)',
+      hintText: 'Enter simulated scale weight',
+      suffixText: 'kg',
+      prefixIcon: Icon(Icons.science_outlined),
     ),
   );
 }

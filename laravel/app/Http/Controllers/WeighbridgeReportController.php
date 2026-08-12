@@ -14,7 +14,7 @@ class WeighbridgeReportController extends Controller
     public function index(Request $request)
     {
         $filters = $this->validatedFilters($request);
-        $query = $this->applyFilters(WeighbridgeEntry::with('weighbridge'), $filters);
+        $query = $this->applyFilters(WeighbridgeEntry::with('weighbridge')->withCount('inventoryTransactions'), $filters);
         $entries = $query->latest('entry_at')->paginate(15)->withQueryString();
 
         $stats = [
@@ -23,6 +23,8 @@ class WeighbridgeReportController extends Controller
             'weighing' => WeighbridgeEntry::where('status', 'weighing')->count(),
             'completed' => WeighbridgeEntry::where('status', 'completed')->count(),
             'net_weight' => (float) WeighbridgeEntry::sum('net_weight'),
+            'posted' => WeighbridgeEntry::where('status', 'completed')->where('inventory_posting_required', true)->whereHas('inventoryTransactions')->count(),
+            'posting_pending' => WeighbridgeEntry::where('status', 'completed')->where('inventory_posting_required', true)->whereDoesntHave('inventoryTransactions')->count(),
         ];
         $weighbridges = Weighbridge::orderBy('name')->get();
 
@@ -32,16 +34,17 @@ class WeighbridgeReportController extends Controller
     public function export(Request $request)
     {
         $filters = $this->validatedFilters($request);
-        $rows = $this->applyFilters(WeighbridgeEntry::with('weighbridge'), $filters)->latest('entry_at')->get();
+        $rows = $this->applyFilters(WeighbridgeEntry::with('weighbridge')->withCount('inventoryTransactions'), $filters)->latest('entry_at')->get();
 
         return response()->streamDownload(function () use ($rows) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['Receipt', 'Truck', 'Weighbridge', 'Entry time', 'Exit time', 'Status', 'Gross (kg)', 'Tare (kg)', 'Net (kg)', 'Driver', 'Phone', 'Party', 'Material', 'Remarks']);
+            fputcsv($out, ['Receipt', 'Truck', 'Weighbridge', 'Entry time', 'Exit time', 'Status', 'Inventory posting', 'Gross (kg)', 'Tare (kg)', 'Net (kg)', 'Driver', 'Phone', 'Party', 'Material', 'Remarks']);
             foreach ($rows as $row) {
                 fputcsv($out, [
                     $row->receipt_number, $row->truck_number, $row->weighbridge?->name,
                     $row->entry_at?->format('Y-m-d H:i:s'), $row->exit_at?->format('Y-m-d H:i:s'),
                     WeighbridgeEntry::STATUSES[$row->status] ?? ucfirst($row->status),
+                    str($row->inventory_posting_status)->replace('_', ' ')->title(),
                     $row->gross_weight, $row->tare_weight, $row->net_weight,
                     $row->driver_name, $row->driver_phone, $row->party_name, $row->material_name, $row->remarks,
                 ]);
@@ -86,6 +89,7 @@ class WeighbridgeReportController extends Controller
             'to' => ['nullable', 'date', 'after_or_equal:from'],
             'weighbridge' => ['nullable', 'integer', 'exists:weighbridges,id'],
             'status' => ['nullable', Rule::in(array_keys(WeighbridgeEntry::STATUSES))],
+            'posting' => ['nullable', Rule::in(['not_ready', 'pending', 'posted', 'not_required'])],
             'search' => ['nullable', 'string', 'max:100'],
             'min_net' => ['nullable', 'numeric', 'min:0'],
             'max_net' => ['nullable', 'numeric', 'gte:min_net'],
@@ -98,6 +102,14 @@ class WeighbridgeReportController extends Controller
         if (! empty($filters['to'])) $query->whereDate('entry_at', '<=', $filters['to']);
         if (! empty($filters['weighbridge'])) $query->where('weighbridge_id', $filters['weighbridge']);
         if (! empty($filters['status'])) $query->where('status', $filters['status']);
+        if (! empty($filters['posting'])) {
+            match ($filters['posting']) {
+                'not_ready' => $query->where('inventory_posting_required', true)->where('status', '!=', 'completed'),
+                'pending' => $query->where('inventory_posting_required', true)->where('status', 'completed')->whereDoesntHave('inventoryTransactions'),
+                'posted' => $query->where('inventory_posting_required', true)->where('status', 'completed')->whereHas('inventoryTransactions'),
+                'not_required' => $query->where('inventory_posting_required', false),
+            };
+        }
         if (isset($filters['min_net'])) $query->where('net_weight', '>=', $filters['min_net']);
         if (isset($filters['max_net'])) $query->where('net_weight', '<=', $filters['max_net']);
         if (! empty($filters['search'])) {

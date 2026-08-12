@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CustomLabelController;
+use App\Http\Controllers\Api\V1\CoilIdentityController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\InventoryController;
 use App\Http\Controllers\Api\V1\InventoryTransactionGroupController;
@@ -18,6 +19,7 @@ Route::prefix('v1')->group(function () {
         Route::post('/logout', [AuthController::class, 'logout']);
         Route::get('/dashboard', [DashboardController::class, 'index']);
         Route::get('/custom-labels', [CustomLabelController::class, 'index']);
+        Route::post('/coil-identities/reserve', [CoilIdentityController::class, 'reserve']);
 
         Route::get('/inventory/options', [InventoryController::class, 'options']);
         Route::get('/inventory/available-mother-coils', [InventoryController::class, 'availableMotherCoils']);

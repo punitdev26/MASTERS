@@ -454,8 +454,14 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler, EventCh
         val configuredFields = printFields(row, configuredOnly = true)
         if (configuredFields.isNotEmpty()) return tsplWebLayout(row, configuredFields)
 
-        val barcode = safe(row["id"]).take(32)
-        val barcodeTextX = maxOf(35, 300 - barcode.length * 6)
+        val barcode = safe(row["id"]).take(80)
+        val barcodeNarrow = if ((barcode.length + 5) * 22 <= 530) 2 else 1
+        val barcodeWidth = (barcode.length + 5) * 11 * barcodeNarrow
+        val barcodeX = maxOf(35, 300 - barcodeWidth / 2)
+        val barcodeTextFont = if (barcode.length > 40) "2" else "3"
+        val barcodeTextWidth = barcode.length * if (barcodeTextFont == "2") 8 else 12
+        val barcodeTextX = maxOf(20, 300 - barcodeTextWidth / 2)
+        val barcodeTextY = if (barcodeWidth <= 530) 505 else 548
         val fields = printFields(row).take(7)
         val formatName = labelFormatName(row).take(36)
         val alignment = labelAlignment(row)
@@ -480,8 +486,12 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler, EventCh
             if (field.bold) commands.append("TEXT ${x + 1},$y,\"$font\",0,$scale,$scale,\"$line\"\r\n")
         }
         commands.append("BAR 35,365,530,2\r\n")
-        commands.append("BARCODE 100,390,\"128\",95,0,0,2,2,\"$barcode\"\r\n")
-        commands.append("TEXT $barcodeTextX,505,\"3\",0,1,1,\"$barcode\"\r\n")
+        if (barcodeWidth <= 530) {
+            commands.append("BARCODE $barcodeX,390,\"128\",95,0,0,$barcodeNarrow,2,\"$barcode\"\r\n")
+        } else {
+            commands.append("QRCODE 220,380,L,4,A,0,M2,S7,\"$barcode\"\r\n")
+        }
+        commands.append("TEXT $barcodeTextX,$barcodeTextY,\"$barcodeTextFont\",0,1,1,\"$barcode\"\r\n")
         commands.append("PRINT 1,1\r\n")
         return commands.toString().toByteArray(StandardCharsets.US_ASCII)
     }
@@ -563,7 +573,11 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler, EventCh
             commands.append("TEXT $x,${y + 10},\"$font\",0,1,1,\"$label\"\r\n")
             if (field.bold) commands.append("TEXT ${minOf(591, x + 1)},${y + 10},\"$font\",0,1,1,\"$label\"\r\n")
         }
-        commands.append("BARCODE $alignedBarcodeX,$y,\"128\",52,1,0,$narrow,2,\"$barcode\"\r\n")
+        if ((barcode.length + 5) * 11 <= available) {
+            commands.append("BARCODE $alignedBarcodeX,$y,\"128\",52,1,0,$narrow,2,\"$barcode\"\r\n")
+        } else {
+            commands.append("QRCODE $barcodeX,$y,L,3,A,0,M2,S7,\"$barcode\"\r\n")
+        }
     }
 
     private fun webCoordinate(value: Int?, extent: Int): Int? {
@@ -597,12 +611,23 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler, EventCh
         output.write(byteArrayOf(0x1D, 0x21, 0x00))
         output.write("\n".toByteArray(StandardCharsets.US_ASCII))
         output.write(byteArrayOf(0x1B, 0x61, 0x01))
-        output.write(byteArrayOf(0x1D, 0x48, 0x00))
-        output.write(byteArrayOf(0x1D, 0x68, 0x50))
-        output.write(byteArrayOf(0x1D, 0x77, 0x02))
-        val code128 = "{B$barcode".toByteArray(StandardCharsets.US_ASCII)
-        output.write(byteArrayOf(0x1D, 0x6B, 0x49, code128.size.toByte()))
-        output.write(code128)
+        if (barcode.length <= 32) {
+            output.write(byteArrayOf(0x1D, 0x48, 0x00))
+            output.write(byteArrayOf(0x1D, 0x68, 0x50))
+            output.write(byteArrayOf(0x1D, 0x77, 0x02))
+            val code128 = "{B$barcode".toByteArray(StandardCharsets.US_ASCII)
+            output.write(byteArrayOf(0x1D, 0x6B, 0x49, code128.size.toByte()))
+            output.write(code128)
+        } else {
+            val qr = barcode.toByteArray(StandardCharsets.US_ASCII)
+            output.write(byteArrayOf(0x1D, 0x28, 0x6B, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00))
+            output.write(byteArrayOf(0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x43, 0x04))
+            output.write(byteArrayOf(0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x45, 0x31))
+            val storedLength = qr.size + 3
+            output.write(byteArrayOf(0x1D, 0x28, 0x6B, (storedLength % 256).toByte(), (storedLength / 256).toByte(), 0x31, 0x50, 0x30))
+            output.write(qr)
+            output.write(byteArrayOf(0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x51, 0x30))
+        }
         output.write("\n$barcode\n\n\n".toByteArray(StandardCharsets.US_ASCII))
         output.write(byteArrayOf(0x1B, 0x61, 0x00))
         output.write(byteArrayOf(0x1D, 0x56, 0x41, 0x10))

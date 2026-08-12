@@ -4,6 +4,7 @@ class ApiItem {
   const ApiItem({
     required this.id,
     required this.name,
+    this.code = '',
     this.variants = const [],
     this.drossTypeIds = const [],
     this.motherCoilIds = const [],
@@ -13,6 +14,7 @@ class ApiItem {
 
   final int id;
   final String name;
+  final String code;
   final List<ApiItem> variants;
   final List<int> drossTypeIds;
   final List<int> motherCoilIds;
@@ -22,6 +24,7 @@ class ApiItem {
   factory ApiItem.fromJson(Map<String, dynamic> json) => ApiItem(
     id: int.tryParse('${json['id'] ?? 0}') ?? 0,
     name: '${json['name'] ?? json['label'] ?? ''}'.trim(),
+    code: '${json['code'] ?? json['line_code'] ?? ''}'.trim().toUpperCase(),
     variants: _list(json['variants']).map(ApiItem.fromJson).toList(),
     drossTypeIds: _ids(
       json['dross_types'] ??
@@ -470,6 +473,9 @@ class WeightRecord {
     this.status,
     this.remarks,
     this.sourceReceipt,
+    this.productionLineId,
+    this.productionLineCode,
+    this.isTest = false,
   });
 
   final String id;
@@ -497,6 +503,9 @@ class WeightRecord {
   final String? status;
   final String? remarks;
   final String? sourceReceipt;
+  final int? productionLineId;
+  final String? productionLineCode;
+  final bool isTest;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -524,6 +533,9 @@ class WeightRecord {
     'status': status,
     'remarks': remarks,
     'sourceReceipt': sourceReceipt,
+    'productionLineId': productionLineId,
+    'productionLineCode': productionLineCode,
+    'isTest': isTest,
   };
 
   factory WeightRecord.fromJson(Map<String, dynamic> json) => WeightRecord(
@@ -560,6 +572,13 @@ class WeightRecord {
     status: _nullable(json['status']),
     remarks: _nullable(json['remarks']),
     sourceReceipt: _nullable(json['sourceReceipt'] ?? json['source_receipt']),
+    productionLineId: int.tryParse(
+      '${json['productionLineId'] ?? json['production_line_id'] ?? ''}',
+    ),
+    productionLineCode: _nullable(
+      json['productionLineCode'] ?? json['production_line_code'],
+    ),
+    isTest: json['isTest'] == true || json['isTest'] == 1,
   );
 
   WeightRecord withWeighbridge(WeighbridgeEntry entry) => WeightRecord(
@@ -588,6 +607,9 @@ class WeightRecord {
     status: entry.status,
     remarks: entry.remarks,
     sourceReceipt: sourceReceipt,
+    productionLineId: productionLineId,
+    productionLineCode: productionLineCode,
+    isTest: isTest,
   );
 }
 
@@ -678,6 +700,8 @@ class WeighbridgeEntry {
     required this.net,
     required this.status,
     required this.remarks,
+    this.inventoryPostingRequired = true,
+    this.inventoryPostingStatus = '',
     this.entryAt,
     this.exitAt,
   });
@@ -697,11 +721,16 @@ class WeighbridgeEntry {
   final double net;
   final String status;
   final String remarks;
+  final bool inventoryPostingRequired;
+  final String inventoryPostingStatus;
   final DateTime? entryAt;
   final DateTime? exitAt;
 
   factory WeighbridgeEntry.fromJson(Map<String, dynamic> json) {
     final bridge = json['weighbridge'];
+    final weights = json['weights'];
+    final statusValue = json['status'];
+    final posting = json['inventory_posting'];
     return WeighbridgeEntry(
       id: int.tryParse('${json['id'] ?? 0}') ?? 0,
       externalId: '${json['external_id'] ?? ''}',
@@ -720,11 +749,31 @@ class WeighbridgeEntry {
       driverPhone: '${json['driver_phone'] ?? ''}',
       partyName: '${json['party_name'] ?? ''}',
       materialName: '${json['material_name'] ?? ''}',
-      gross: _number(json['gross_weight'] ?? json['gross']),
-      tare: _number(json['tare_weight'] ?? json['tare']),
-      net: _number(json['net_weight'] ?? json['net']),
-      status: '${json['status'] ?? ''}',
+      gross: _number(
+        json['gross_weight'] ??
+            json['gross'] ??
+            (weights is Map ? weights['gross_kg'] : null),
+      ),
+      tare: _number(
+        json['tare_weight'] ??
+            json['tare'] ??
+            (weights is Map ? weights['tare_kg'] : null),
+      ),
+      net: _number(
+        json['net_weight'] ??
+            json['net'] ??
+            (weights is Map ? weights['net_kg'] : null),
+      ),
+      status: statusValue is Map
+          ? '${statusValue['key'] ?? ''}'
+          : '${statusValue ?? ''}',
       remarks: '${json['remarks'] ?? ''}',
+      inventoryPostingRequired: posting is Map
+          ? posting['required'] != false
+          : json['inventory_posting_required'] != false,
+      inventoryPostingStatus: posting is Map
+          ? '${posting['status'] ?? ''}'
+          : '${json['inventory_posting_status'] ?? ''}',
       entryAt: DateTime.tryParse('${json['entry_at'] ?? ''}'),
       exitAt: DateTime.tryParse('${json['exit_at'] ?? ''}'),
     );
@@ -775,6 +824,20 @@ class MasterData {
     rawMaterials: rawMaterials,
     productionLines: productionLines,
     babyProducts: products,
+    itemsByCategory: itemsByCategory,
+  );
+
+  MasterData withProductionLines(List<ApiItem> lines) => MasterData(
+    suppliers: suppliers,
+    customers: customers,
+    staff: staff,
+    weighbridges: weighbridges,
+    metalAlloys: metalAlloys,
+    drossTypes: drossTypes,
+    motherCoils: motherCoils,
+    rawMaterials: rawMaterials,
+    productionLines: lines,
+    babyProducts: babyProducts,
     itemsByCategory: itemsByCategory,
   );
 

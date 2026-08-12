@@ -71,6 +71,12 @@ Allowed stock categories: `scrap`, `dross`, `mother_coil`, `baby_product`. Allow
 
 Inventory movements can also include `gross_weight`, `tare_weight`, and `net_weight` (or the equivalent `*_kg` keys). These values are stored directly on the inventory record and returned under `data.weights`; `weighbridge_entry_id` remains supported for truck-linked weights.
 
+Phase 1 inventory movements may include `source_module`. Supported app values include `weighbridge_inward`, `scrap_yard_to_line`, `line_to_scrap_yard`, `dross_weight`, `line_output`, `baby_inward`, `baby_inward_mother_consumption`, and `coil_dispatch`. Inventory responses include `source_module`, `source_module_label`, and the signed inventory effect as `signed_quantity`.
+
+Truck Entry only creates/synchronizes a weighbridge record. A completed `Empty exit` posts the calculated net weight once as Scrap `inward`; a dispatch-mode truck exit is marked as not requiring an inventory posting because coil stock is deducted through the barcode Dispatch workflow.
+
+Weighbridge responses include `inventory_posting` with `required`, `status`, and `transaction_count`. Status is one of `not_ready`, `pending`, `posted`, or `not_required`.
+
 ## Transaction-wise inventory entries
 
 Transaction groups let the app start one operation, save any number of Mother Coil, Baby Coil, Scrap, and Dross inventory entries under it, and then complete it. This is additive: existing `POST /inventory` requests still work without a `transaction_id`.
@@ -181,6 +187,26 @@ Accept: application/json
 Optional filters: `production_line_id`, `item_id`, `page`, and `per_page`.
 
 Each result includes the Mother Coil `record_id`, product, production line, quantity, and gross/tare/net weights. After the app saves the Baby Inward produced entry and its paired Mother Coil outward entry using `Baby Inward` remarks containing the selected `MC-...` ID, that coil is automatically removed from this available list. The Baby Inventory API result includes the selected ID as `source_mother_coil_record_id`.
+
+### Coil traceability IDs
+
+Production lines have a required unique uppercase `code` (for example `PL01`). Before saving a coil inventory entry, reserve its permanent ID on the server:
+
+```http
+POST /coil-identities/reserve
+```
+
+```json
+{
+  "production_line_id": 1,
+  "coil_type": "mother",
+  "parent_record_id": null
+}
+```
+
+Mother Coil IDs use `LINECODE-MC-000001-DDMMYY`. Baby Coil IDs use `LINECODE-FULL_MOTHER_COIL_ID-BC-000001-DDMMYY`. Serial numbers are atomic, permanent, six digits, and incremental per production line and coil type; unused reservations are never reused. Send the returned ID as `record_id`. Baby Coil entries must also send the selected Mother Coil ID as `parent_record_id`. Laravel validates and consumes the reservation when the inventory entry is created.
+
+Existing coil records retain their legacy IDs. A production line code cannot be changed after its first coil ID has been reserved.
 
 ## Product and operations CRUD
 
