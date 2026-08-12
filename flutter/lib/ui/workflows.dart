@@ -249,7 +249,7 @@ class DashboardPage extends StatelessWidget {
           const SizedBox(height: 16),
           RecordTable(
             records: controller.records
-                .where((record) => record.isTest == controller.testMode)
+                .where((record) => !record.isTest)
                 .take(8)
                 .toList(),
             title: 'Recent operations',
@@ -350,11 +350,7 @@ class _TruckEntryPageState extends State<TruckEntryPage> {
         ),
         TruckDetailsTable(
           records: widget.controller.records
-              .where(
-                (r) =>
-                    r.type == 'Truck Entry' &&
-                    r.isTest == widget.controller.testMode,
-              )
+              .where((r) => r.type == 'Truck Entry' && !r.isTest)
               .toList(),
           apiEntries: widget.controller.weighbridgeEntries,
           title: 'Truck entry records',
@@ -403,11 +399,7 @@ class _TruckExitPageState extends State<TruckExitPage> {
         .map((entry) => entry.receipt)
         .toSet();
     final exitedReceipts = widget.controller.records
-        .where(
-          (item) =>
-              item.type == 'Truck Exit' &&
-              item.isTest == widget.controller.testMode,
-        )
+        .where((item) => item.type == 'Truck Exit' && !item.isTest)
         .map((item) => item.sourceReceipt)
         .whereType<String>()
         .toSet();
@@ -415,7 +407,7 @@ class _TruckExitPageState extends State<TruckExitPage> {
         .where(
           (item) =>
               item.type == 'Truck Entry' &&
-              item.isTest == widget.controller.testMode &&
+              !item.isTest &&
               !completedReceipts.contains(item.receipt) &&
               !exitedReceipts.contains(item.receipt),
         )
@@ -508,11 +500,7 @@ class _TruckExitPageState extends State<TruckExitPage> {
         RecordTable(records: inbound, title: 'Available truck entries'),
         TruckDetailsTable(
           records: widget.controller.records
-              .where(
-                (item) =>
-                    item.type == 'Truck Exit' &&
-                    item.isTest == widget.controller.testMode,
-              )
+              .where((item) => item.type == 'Truck Exit' && !item.isTest)
               .toList(),
           apiEntries: widget.controller.weighbridgeEntries,
           title: 'Truck exit records',
@@ -613,11 +601,7 @@ class _ScrapPageState extends State<ScrapPage> {
         ),
         RecordTable(
           records: widget.controller.records
-              .where(
-                (r) =>
-                    r.type == 'Scrap Weight' &&
-                    r.isTest == widget.controller.testMode,
-              )
+              .where((r) => r.type == 'Scrap Weight' && !r.isTest)
               .toList(),
           title: 'Scrap weighing records',
           transactions: widget.controller.inventoryTransactions,
@@ -705,11 +689,7 @@ class _DrossPageState extends State<DrossPage> {
         ),
         RecordTable(
           records: widget.controller.records
-              .where(
-                (r) =>
-                    r.type == 'Dross Weight' &&
-                    r.isTest == widget.controller.testMode,
-              )
+              .where((r) => r.type == 'Dross Weight' && !r.isTest)
               .toList(),
           title: 'Dross records',
           transactions: widget.controller.inventoryTransactions,
@@ -818,11 +798,7 @@ class _LineOutputPageState extends State<LineOutputPage> {
         ),
         RecordTable(
           records: widget.controller.records
-              .where(
-                (r) =>
-                    r.type == 'Line Output' &&
-                    r.isTest == widget.controller.testMode,
-              )
+              .where((r) => r.type == 'Line Output' && !r.isTest)
               .toList(),
           title: 'Mother coil outputs',
           transactions: widget.controller.inventoryTransactions,
@@ -981,11 +957,7 @@ class _DispatchPageState extends State<DispatchPage> {
         ),
         RecordTable(
           records: widget.controller.records
-              .where(
-                (r) =>
-                    r.type == 'Dispatch' &&
-                    r.isTest == widget.controller.testMode,
-              )
+              .where((r) => r.type == 'Dispatch' && !r.isTest)
               .toList(),
           title: 'Dispatch records',
           transactions: widget.controller.inventoryTransactions,
@@ -1116,11 +1088,7 @@ class _BabyInwardPageState extends State<BabyInwardPage> {
         ),
         RecordTable(
           records: widget.controller.records
-              .where(
-                (r) =>
-                    r.type == 'Baby Inward' &&
-                    r.isTest == widget.controller.testMode,
-              )
+              .where((r) => r.type == 'Baby Inward' && !r.isTest)
               .toList(),
           title: 'Baby inward records',
           transactions: widget.controller.inventoryTransactions,
@@ -1478,7 +1446,7 @@ class _ScaleStatus extends StatelessWidget {
     ),
     label: Text(
       testMode
-          ? 'TEST · Manual weight'
+          ? 'LIVE · Manual weight'
           : state.scaleConnected
           ? 'Live from ${state.scaleName}'
           : 'Scale offline',
@@ -1514,7 +1482,7 @@ class _TestWeightFieldState extends State<_TestWeightField> {
     onChanged: (value) =>
         widget.controller.setTestWeight(double.tryParse(value) ?? 0),
     decoration: const InputDecoration(
-      labelText: 'Manual gross/live weight (Test Mode)',
+      labelText: 'Manual gross/live weight (Live sync)',
       hintText: 'Enter simulated scale weight',
       suffixText: 'kg',
       prefixIcon: Icon(Icons.science_outlined),

@@ -236,7 +236,7 @@ class AppController extends ChangeNotifier {
     if (material.trim().isEmpty || variant.trim().isEmpty) {
       throw const ApiException('Complete selection details are required.');
     }
-    if (print && labelFormat == null && !testMode) {
+    if (print && labelFormat == null) {
       throw const ApiException('Select a custom label format before saving.');
     }
     final transactionId = activeTransactionIds[type];
@@ -245,12 +245,14 @@ class AppController extends ChangeNotifier {
     }
     double? motherCoilDebit;
     if (motherCoilSource != null) {
-      final available = (testMode ? records : webRecords).any(
-        (record) =>
-            record.type == 'Line Output' &&
-            record.isTest == testMode &&
-            record.id == motherCoilSource.id,
-      );
+      final available = webRecords
+          .followedBy(records)
+          .any(
+            (record) =>
+                record.type == 'Line Output' &&
+                !record.isTest &&
+                record.id == motherCoilSource.id,
+          );
       if (!available) {
         throw const ApiException('Select an available web Mother Coil ID.');
       }
@@ -290,7 +292,7 @@ class AppController extends ChangeNotifier {
       sourceReceipt: sourceReceipt,
       productionLineId: productionLineId,
       productionLineCode: productionLineCode,
-      isTest: testMode,
+      isTest: false,
     );
     var synced = false;
     try {
@@ -300,12 +302,10 @@ class AppController extends ChangeNotifier {
         ...records.where((item) => item.receipt != record.receipt),
       ];
       notifyListeners();
-      final weighbridgeEntryId = testMode || syncDetails == null
+      final weighbridgeEntryId = syncDetails == null
           ? null
           : await syncDetails(record);
-      if (testMode) {
-        // Test records stay on this tablet and never alter live inventory.
-      } else if (postInventory) {
+      if (postInventory) {
         final inventory = _inventoryFor(
           record,
           source: inventorySource,
@@ -327,7 +327,7 @@ class AppController extends ChangeNotifier {
       } else {
         await api.saveOperationalRecord(token: session!.token, record: record);
       }
-      if (motherCoilSource != null && !testMode) {
+      if (motherCoilSource != null) {
         await _saveMotherCoilConsumption(
           record,
           motherCoilSource,
@@ -335,15 +335,13 @@ class AppController extends ChangeNotifier {
           transactionId: transactionId,
         );
       }
-      synced = !testMode;
-      await database.upsert(record, synced: synced);
-      if (!testMode) {
-        webRecords = [
-          record,
-          ...webRecords.where((item) => item.receipt != record.receipt),
-        ];
-        online = true;
-      }
+      synced = true;
+      await database.upsert(record, synced: true);
+      webRecords = [
+        record,
+        ...webRecords.where((item) => item.receipt != record.receipt),
+      ];
+      online = true;
       if (print) {
         final preview = {
           ...record.toJson(),
@@ -352,7 +350,7 @@ class AppController extends ChangeNotifier {
         };
         lastLabelPreview = preview;
         if (testMode) {
-          showMessage('$type test record saved. Label preview is ready.');
+          showMessage('$type saved to live inventory. Label preview is ready.');
         } else {
           try {
             await hardware.printLabel({...preview});
@@ -546,11 +544,11 @@ class AppController extends ChangeNotifier {
   }
 
   List<WeightRecord> get availableMotherCoils => webRecords
-      .followedBy(records.where((record) => record.isTest))
+      .followedBy(records)
       .where(
         (record) =>
             record.type == 'Line Output' &&
-            record.isTest == testMode &&
+            !record.isTest &&
             motherCoilRemaining(record) > 0,
       )
       .fold(<String, WeightRecord>{}, (rows, record) {
@@ -680,7 +678,7 @@ class AppController extends ChangeNotifier {
     return records.cast<WeightRecord?>().firstWhere(
       (record) =>
           (record!.type == 'Line Output' || record.type == 'Baby Inward') &&
-          record.isTest == testMode &&
+          !record.isTest &&
           record.id.trim().toLowerCase() == code,
       orElse: () => null,
     );
@@ -777,37 +775,14 @@ class AppController extends ChangeNotifier {
     required ApiItem line,
     String? parentRecordId,
   }) async {
-    final code = line.code.isNotEmpty
-        ? line.code
-        : 'PL${line.id.toString().padLeft(2, '0')}';
-    if (!testMode) {
-      final token = session?.token;
-      if (token == null) throw const ApiException('Staff login is required.');
-      return api.reserveCoilId(
-        token: token,
-        productionLineId: line.id,
-        coilType: type,
-        parentRecordId: parentRecordId,
-      );
-    }
-    final serial =
-        records
-            .where(
-              (record) =>
-                  record.isTest &&
-                  record.productionLineId == line.id &&
-                  record.type ==
-                      (type == 'mother' ? 'Line Output' : 'Baby Inward'),
-            )
-            .length +
-        1;
-    final serialText = serial.toString().padLeft(6, '0');
-    final now = DateTime.now();
-    final date =
-        '${now.day.toString().padLeft(2, '0')}${now.month.toString().padLeft(2, '0')}${(now.year % 100).toString().padLeft(2, '0')}';
-    return type == 'mother'
-        ? '$code-MC-$serialText-$date'
-        : '$code-$parentRecordId-BC-$serialText-$date';
+    final token = session?.token;
+    if (token == null) throw const ApiException('Staff login is required.');
+    return api.reserveCoilId(
+      token: token,
+      productionLineId: line.id,
+      coilType: type,
+      parentRecordId: parentRecordId,
+    );
   }
 
   _InventorySelection _inventoryFor(
@@ -938,14 +913,6 @@ class AppController extends ChangeNotifier {
     if (activeTransactionIds.containsKey(recordType)) {
       throw const ApiException('This transaction is already active.');
     }
-    if (testMode) {
-      activeTransactionIds[recordType] =
-          'TEST-${DateTime.now().millisecondsSinceEpoch}';
-      await _saveTransactionGroups();
-      showMessage('$recordType test transaction started.');
-      notifyListeners();
-      return;
-    }
     final token = session?.token;
     if (token == null) throw const ApiException('Staff login is required.');
     transactionUpdating = true;
@@ -974,13 +941,6 @@ class AppController extends ChangeNotifier {
     final transactionId = activeTransactionIds[recordType];
     if (transactionId == null) {
       throw const ApiException('No active transaction to stop.');
-    }
-    if (testMode || transactionId.startsWith('TEST-')) {
-      activeTransactionIds.remove(recordType);
-      await _saveTransactionGroups();
-      showMessage('$recordType test transaction completed.');
-      notifyListeners();
-      return;
     }
     final token = session?.token;
     if (token == null) throw const ApiException('Staff login is required.');
@@ -1013,7 +973,9 @@ class AppController extends ChangeNotifier {
         for (final entry in decoded.entries) {
           final type = '${entry.key}';
           final id = '${entry.value}'.trim();
-          if (groupedRecordTypes.contains(type) && id.isNotEmpty) {
+          if (groupedRecordTypes.contains(type) &&
+              id.isNotEmpty &&
+              !id.startsWith('TEST-')) {
             activeTransactionIds[type] = id;
           }
         }
@@ -1073,13 +1035,13 @@ class AppController extends ChangeNotifier {
 
   Future<void> setTestMode(bool enabled) async {
     testMode = enabled;
-    activeTransactionIds.clear();
+    activeTransactionIds.removeWhere((_, id) => id.startsWith('TEST-'));
     await _saveTransactionGroups();
     await SharedPreferencesAsync().setBool(_testModeKey, enabled);
     showMessage(
       enabled
-          ? 'Test Mode enabled. No live inventory will be changed.'
-          : 'Live Mode enabled. Hardware and backend posting are active.',
+          ? 'Manual Hardware Mode enabled. Live inventory sync remains active.'
+          : 'Hardware Mode enabled. Live scale and printer are active.',
     );
     notifyListeners();
   }

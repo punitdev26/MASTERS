@@ -11,18 +11,55 @@ class _InventoryCall {
     required this.itemId,
     required this.movement,
     required this.sourceModule,
+    required this.transactionId,
   });
 
   final String category;
   final int itemId;
   final String movement;
   final String? sourceModule;
+  final String? transactionId;
 }
 
 class _FakeApi extends ApiService {
   final inventoryCalls = <_InventoryCall>[];
   int weighbridgeCalls = 0;
   int operationalCalls = 0;
+  int reserveCoilIdCalls = 0;
+  int startGroupCalls = 0;
+  int stopGroupCalls = 0;
+
+  @override
+  Future<String> reserveCoilId({
+    required String token,
+    required int productionLineId,
+    required String coilType,
+    String? parentRecordId,
+  }) async {
+    reserveCoilIdCalls++;
+    return coilType == 'mother'
+        ? 'PL01-MC-000001-130826'
+        : 'PL01-$parentRecordId-BC-000001-130826';
+  }
+
+  @override
+  Future<String> startTransactionGroup({
+    required String token,
+    required String transactionId,
+    required String remarks,
+  }) async {
+    startGroupCalls++;
+    return transactionId;
+  }
+
+  @override
+  Future<void> stopTransactionGroup({
+    required String token,
+    required String transactionId,
+    required String remarks,
+  }) async {
+    stopGroupCalls++;
+  }
 
   @override
   Future<void> saveInventory({
@@ -47,6 +84,7 @@ class _FakeApi extends ApiService {
         itemId: itemId,
         movement: movementType,
         sourceModule: sourceModule,
+        transactionId: transactionId,
       ),
     );
   }
@@ -132,6 +170,13 @@ class _FakeDatabase extends LocalDatabase {
 }
 
 class _FakeHardware extends HardwareService {
+  int printCalls = 0;
+
+  @override
+  Future<void> printLabel(Map<String, dynamic> record) async {
+    printCalls++;
+  }
+
   @override
   Future<void> dispose() async {}
 }
@@ -176,6 +221,56 @@ void main() {
       expect(api.weighbridgeCalls, 1);
       expect(api.inventoryCalls, isEmpty);
       expect(api.operationalCalls, 1);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      controller.dispose();
+    },
+  );
+
+  test(
+    'manual hardware mode keeps live transaction inventory and coil ID sync',
+    () async {
+      final api = _FakeApi();
+      final hardware = _FakeHardware();
+      final controller = AppController(
+        api: api,
+        database: _FakeDatabase(),
+        hardware: hardware,
+      );
+      controller.session = const StaffSession(
+        token: 'live-token',
+        user: {'name': 'Operator'},
+      );
+      controller.masterData = const MasterData(
+        productionLines: [ApiItem(id: 2, name: 'Line 01', code: 'PL01')],
+        itemsByCategory: {
+          'mother_coil': [ApiItem(id: 8, name: 'Standard Mother')],
+        },
+      );
+      controller.testMode = true;
+      controller.setTestWeight(510);
+      controller.activeTransactionIds['Line Output'] = 'TXN-LIVE-1';
+
+      final record = await controller.saveLineOutput(
+        line: controller.masterData.productionLines.single,
+        coil: 'Standard Mother',
+        alloy: 'Alloy 1100',
+        gross: controller.liveWeight,
+        tare: 10,
+        labelFormat: const CustomLabel(
+          id: 'label-1',
+          name: 'Mother Coil',
+          fields: [],
+        ),
+      );
+
+      expect(api.reserveCoilIdCalls, 1);
+      expect(api.inventoryCalls, hasLength(1));
+      expect(api.inventoryCalls.single.category, 'mother_coil');
+      expect(api.inventoryCalls.single.transactionId, 'TXN-LIVE-1');
+      expect(record.id, 'PL01-MC-000001-130826');
+      expect(record.isTest, isFalse);
+      expect(controller.lastLabelPreview?['id'], record.id);
+      expect(hardware.printCalls, 0);
       await Future<void>.delayed(const Duration(milliseconds: 20));
       controller.dispose();
     },

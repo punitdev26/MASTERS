@@ -380,7 +380,7 @@ class _HomeShellState extends State<HomeShell> {
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Test label preview'),
+        title: const Text('Label preview'),
         content: SizedBox(
           width: 520,
           child: Column(
@@ -388,7 +388,7 @@ class _HomeShellState extends State<HomeShell> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'No printer command was sent.',
+                'Live record saved. No printer command was sent.',
                 style: TextStyle(color: green, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 16),
@@ -584,7 +584,7 @@ class _HomeShellState extends State<HomeShell> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           const Text(
-                            'Test Mode',
+                            'Manual Hardware',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
@@ -601,7 +601,7 @@ class _HomeShellState extends State<HomeShell> {
                         IconButton.filledTonal(
                           onPressed: labelPreview,
                           icon: const Icon(Icons.preview_outlined),
-                          tooltip: 'View last label preview',
+                          tooltip: 'View last live label preview',
                         ),
                       const SizedBox(width: 8),
                       _DeviceButton(
