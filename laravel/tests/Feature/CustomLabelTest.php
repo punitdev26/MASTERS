@@ -72,13 +72,13 @@ class CustomLabelTest extends TestCase
         $label = CustomLabel::firstOrFail();
         $this->assertSame(100, $label->width_mm);
         $this->assertSame(150, $label->height_mm);
-        $this->assertSame('Product: Baby Coil 250 mm', $label->elements[0]['text']);
+        $this->assertSame('Product Baby Coil 250 mm', $label->elements[0]['text']);
         $this->assertSame('Aluminium Coil Scrap', $label->elements[1]['value']);
         $this->assertSame('Clean 1000 Series', $label->elements[2]['value']);
 
         $this->actingAs($admin)->get('/custom-labels/'.$label->id.'/print')
             ->assertOk()
-            ->assertSee('Net Weight: 250.000 kg')
+            ->assertSee('Net Weight 250.000 kg')
             ->assertSee('Thickness')
             ->assertDontSee('Thickness:')
             ->assertSee('font-size:14px', false)

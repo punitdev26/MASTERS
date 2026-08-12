@@ -55,6 +55,7 @@ class CustomLabelField {
   const CustomLabelField({
     required this.key,
     required this.label,
+    this.elementType = 'text',
     this.fontSize,
     this.bold = false,
     this.alignment = '',
@@ -65,6 +66,7 @@ class CustomLabelField {
 
   final String key;
   final String label;
+  final String elementType;
   final double? fontSize;
   final bool bold;
   final String alignment;
@@ -75,6 +77,7 @@ class CustomLabelField {
   Map<String, dynamic> toJson() => {
     'key': key,
     'label': label,
+    'elementType': elementType,
     if (fontSize != null) 'fontSize': fontSize,
     'bold': bold,
     if (alignment.isNotEmpty) 'alignment': alignment,
@@ -125,6 +128,7 @@ class CustomLabel {
         template['elements'] ??
         template['columns'];
     final fields = _labelFields(fieldSource);
+    final appearance = _decodedMap(json['appearance']);
     final commandTemplate = _printerCommandTemplate(json, template);
     final rawLanguage =
         '${json['printer_language'] ?? json['command_language'] ?? json['language'] ?? json['printer_type'] ?? template['printer_language'] ?? template['language'] ?? ''}'
@@ -150,14 +154,16 @@ class CustomLabel {
       printerLanguage: printerLanguage,
       commandTemplate: commandTemplate,
       labelSize:
-          '${json['label_size'] ?? json['labelSize'] ?? template['label_size'] ?? template['labelSize'] ?? '75x75'}',
+          '${json['label_size'] ?? json['labelSize'] ?? (json['size'] is Map ? (json['size'] as Map)['key'] : json['size']) ?? template['label_size'] ?? template['labelSize'] ?? '75x75'}',
       borderStyle:
-          '${json['border_style'] ?? json['borderStyle'] ?? template['border_style'] ?? template['borderStyle'] ?? 'none'}'
+          '${json['border_style'] ?? json['borderStyle'] ?? appearance['border_style'] ?? appearance['borderStyle'] ?? template['border_style'] ?? template['borderStyle'] ?? 'none'}'
               .toLowerCase(),
       borderWidth:
           _optionalNumber(
             json['border_width'] ??
                 json['borderWidth'] ??
+                appearance['border_width'] ??
+                appearance['borderWidth'] ??
                 template['border_width'] ??
                 template['borderWidth'],
           )?.round() ??
@@ -286,6 +292,7 @@ List<CustomLabelField> _labelFields(dynamic source) {
         CustomLabelField(
           key: key,
           label: label,
+          elementType: '${item['type'] ?? 'text'}'.toLowerCase(),
           fontSize: _optionalNumber(
             item['font_size'] ??
                 item['fontSize'] ??
@@ -351,12 +358,16 @@ String _normalLabelKey(String value) {
         (match) => '${match.group(1)}_${match.group(2)}',
       )
       .toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+      .replaceAll(RegExp(r'^_+|_+$'), '');
   const aliases = {
     'barcode': 'id',
     'barcode_string': 'id',
     'barcode_value': 'id',
     'coil_id': 'id',
+    'serial_no': 'serial_number',
+    'serial_number': 'serial_number',
+    'sr_no': 'serial_number',
     'mother_coil_id': 'invoice',
     'parent_coil_id': 'invoice',
     'source_coil_id': 'invoice',

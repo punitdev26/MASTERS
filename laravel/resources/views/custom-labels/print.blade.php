@@ -59,7 +59,7 @@
         @foreach($label->elements as $element)
             @php
                 $displayText = isset($element['attribute_name'], $element['value'])
-                    ? ($element['value'] !== '' ? $element['attribute_name'].': '.$element['value'] : $element['attribute_name'])
+                    ? ($element['value'] !== '' ? trim($element['attribute_name'].' '.$element['value']) : $element['attribute_name'])
                     : ($element['text'] ?? '');
             @endphp
             <div

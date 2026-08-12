@@ -222,4 +222,41 @@ void main() {
       'width',
     ]);
   });
+
+  test('API size and serial field preserve exact print semantics', () {
+    final labels = CustomLabel.fromPayload({
+      'data': [
+        {
+          'id': 18,
+          'name': 'Compact Coil Label',
+          'size': {'key': '75x50'},
+          'appearance': {'border_style': 'solid', 'border_width': 2},
+          'elements': [
+            {
+              'type': 'serial_number',
+              'attribute_name': 'Sr. No.',
+              'x': 5,
+              'y': 10,
+            },
+            {
+              'type': 'barcode',
+              'attribute_name': 'Barcode',
+              'x': 20,
+              'y': 60,
+              'width': 48,
+            },
+          ],
+        },
+      ],
+    });
+
+    final label = labels.single;
+    expect(label.labelSize, '75x50');
+    expect(label.borderStyle, 'solid');
+    expect(label.borderWidth, 2);
+    expect(label.fields.first.key, 'serial_number');
+    expect(label.fields.first.elementType, 'serial_number');
+    expect(label.fields.last.key, 'id');
+    expect(label.fields.last.elementType, 'barcode');
+  });
 }

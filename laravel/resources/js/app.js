@@ -267,14 +267,14 @@ if (labelDesignerForm) {
             font_weight: [400, 600, 700, 800].includes(Number(element.font_weight)) ? Number(element.font_weight) : 600,
             text_align: ['left', 'center', 'right'].includes(element.text_align) ? element.text_align : 'left',
         };
-        normalized.text = (normalized.value ? `${normalized.attribute_name}: ${normalized.value}` : normalized.attribute_name).slice(0, 180);
+        normalized.text = (normalized.value ? `${normalized.attribute_name} ${normalized.value}` : normalized.attribute_name).trim().slice(0, 180);
         return normalized;
     }
 
     function addElement(type, x = 8, y = 8) {
         const defaults = {
             product_name: {width: 72, font_size: 18, font_weight: 800},
-            barcode: {width: 76, font_size: 16, font_weight: 600, text_align: 'center'},
+            barcode: {width: 48, font_size: 12, font_weight: 600, text_align: 'center'},
             custom_text: {width: 60, font_size: 14},
         };
         const element = normalizeElement({
@@ -372,7 +372,7 @@ if (labelDesignerForm) {
         const element = selectedElement();
         const node = element ? canvas.querySelector(`[data-element-id="${CSS.escape(element.id)}"]`) : null;
         if (!element || !node) return;
-        element.text = (element.value ? `${element.attribute_name}: ${element.value}` : element.attribute_name).slice(0, 180);
+        element.text = (element.value ? `${element.attribute_name} ${element.value}` : element.attribute_name).trim().slice(0, 180);
         node.textContent = element.text;
         applyElementStyle(node, element);
     }
