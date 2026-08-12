@@ -311,7 +311,8 @@ if (labelDesignerForm) {
             const node = document.createElement('div');
             node.className = `label-element${element.id === selectedId ? ' selected' : ''}${element.type === 'barcode' ? ' is-barcode' : ''}`;
             node.dataset.elementId = element.id;
-            node.textContent = element.text;
+            node.textContent = element.type === 'barcode' ? '' : element.text;
+            if (element.type === 'barcode') node.setAttribute('aria-label', `Barcode ${element.value}`);
             applyElementStyle(node, element);
             node.addEventListener('click', (event) => {
                 event.stopPropagation();
@@ -373,7 +374,8 @@ if (labelDesignerForm) {
         const node = element ? canvas.querySelector(`[data-element-id="${CSS.escape(element.id)}"]`) : null;
         if (!element || !node) return;
         element.text = (element.value ? `${element.attribute_name} ${element.value}` : element.attribute_name).trim().slice(0, 180);
-        node.textContent = element.text;
+        node.textContent = element.type === 'barcode' ? '' : element.text;
+        if (element.type === 'barcode') node.setAttribute('aria-label', `Barcode ${element.value}`);
         applyElementStyle(node, element);
     }
 

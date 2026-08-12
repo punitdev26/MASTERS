@@ -56,6 +56,7 @@ class CustomLabelField {
     required this.key,
     required this.label,
     this.elementType = 'text',
+    this.fallbackValue = '',
     this.fontSize,
     this.bold = false,
     this.alignment = '',
@@ -67,6 +68,7 @@ class CustomLabelField {
   final String key;
   final String label;
   final String elementType;
+  final String fallbackValue;
   final double? fontSize;
   final bool bold;
   final String alignment;
@@ -78,6 +80,7 @@ class CustomLabelField {
     'key': key,
     'label': label,
     'elementType': elementType,
+    if (fallbackValue.isNotEmpty) 'fallbackValue': fallbackValue,
     if (fontSize != null) 'fontSize': fontSize,
     'bold': bold,
     if (alignment.isNotEmpty) 'alignment': alignment,
@@ -293,6 +296,7 @@ List<CustomLabelField> _labelFields(dynamic source) {
           key: key,
           label: label,
           elementType: '${item['type'] ?? 'text'}'.toLowerCase(),
+          fallbackValue: '${item['value'] ?? item['text'] ?? ''}',
           fontSize: _optionalNumber(
             item['font_size'] ??
                 item['fontSize'] ??

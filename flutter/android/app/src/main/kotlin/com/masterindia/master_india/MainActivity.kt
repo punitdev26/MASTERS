@@ -658,7 +658,8 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler, EventCh
             val field = item as? Map<*, *> ?: return@mapNotNull null
             val key = safe(field["key"]).lowercase(Locale.US)
             if (key.isBlank()) return@mapNotNull null
-            val value = fieldValue(row, key)
+            val runtimeValue = fieldValue(row, key)
+            val value = runtimeValue.ifBlank { safe(field["fallbackValue"]) }
             if (value.isBlank()) return@mapNotNull null
             val label = safe(field["label"]).ifBlank { key.replace('_', ' ').replaceFirstChar { it.uppercase() } }
             LabelPrintField(
@@ -713,21 +714,12 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler, EventCh
             else -> normalizedKey
         }
         val value = when (normalized) {
-            "serial_number" -> coilSerial(row)
+            "serial_number" -> safe(row["id"])
             "production_line_code" -> safe(row["productionLineCode"])
             "created_date" -> safe(row["createdAt"]).take(10)
             else -> safe(row[normalized])
         }
         return if (normalized in listOf("gross", "tare", "net") && value.isNotBlank()) "$value kg" else value
-    }
-
-    private fun coilSerial(row: Map<*, *>): String {
-        val id = safe(row["id"])
-        val line = safe(row["productionLineCode"])
-        val prefixLength = line.length + 2 + 6
-        return if (line.isNotBlank() && id.length > prefixLength && id.startsWith(line)) {
-            id.substring(prefixLength)
-        } else id
     }
 
     private fun labelFormatName(row: Map<*, *>): String {

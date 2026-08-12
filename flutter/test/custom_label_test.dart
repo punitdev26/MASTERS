@@ -259,4 +259,27 @@ void main() {
     expect(label.fields.last.key, 'id');
     expect(label.fields.last.elementType, 'barcode');
   });
+
+  test('custom text fallback is retained for exact dynamic label printing', () {
+    final label = CustomLabel.fromPayload({
+      'data': [
+        {
+          'id': 19,
+          'name': 'Static Heading',
+          'elements': [
+            {
+              'type': 'custom_text',
+              'attribute_name': 'Plant',
+              'value': 'MASTER INDIA',
+            },
+          ],
+        },
+      ],
+    }).single;
+
+    expect(label.fields.single.fallbackValue, 'MASTER INDIA');
+    expect(label.toPrintConfig()['fields'], [
+      containsPair('fallbackValue', 'MASTER INDIA'),
+    ]);
+  });
 }

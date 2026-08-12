@@ -48,9 +48,8 @@
         }
 
         .print-attribute.barcode {
-            font-family: "Courier New", Consolas, monospace;
-            letter-spacing: -1px;
-            white-space: nowrap;
+            min-height: 8mm;
+            background: repeating-linear-gradient(90deg, #000 0, #000 0.4mm, transparent 0.4mm, transparent 0.8mm, #000 0.8mm, #000 1mm, transparent 1mm, transparent 1.5mm);
         }
     </style>
 </head>
@@ -72,7 +71,7 @@
                     font-weight:{{ $element['font_weight'] ?? 600 }};
                     text-align:{{ $element['text_align'] ?? 'left' }};
                 "
-            >{{ $displayText }}</div>
+            >{{ ($element['type'] ?? '') === 'barcode' ? '' : $displayText }}</div>
         @endforeach
     </div>
     <script>
