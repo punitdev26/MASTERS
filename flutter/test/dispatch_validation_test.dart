@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:master_india/app_controller.dart';
 import 'package:master_india/models.dart';
-import 'package:master_india/services/api_service.dart';
 
 WeightRecord record({
   required String id,
@@ -64,29 +63,6 @@ void main() {
     expect(controller.availableMotherCoils.map((record) => record.id), [
       'MC-200',
     ]);
-    controller.dispose();
-  });
-
-  test('grouped workflow cannot save before transaction start', () async {
-    final controller = AppController();
-
-    await expectLater(
-      controller.saveRecord(
-        type: 'Line Output',
-        invoice: 'Mother Coil',
-        material: 'Aluminium 1100',
-        variant: 'Line 02',
-        gross: 110,
-        tare: 10,
-      ),
-      throwsA(
-        isA<ApiException>().having(
-          (error) => error.message,
-          'message',
-          'Start a transaction before saving an entry.',
-        ),
-      ),
-    );
     controller.dispose();
   });
 }

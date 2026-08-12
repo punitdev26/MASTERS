@@ -239,9 +239,9 @@ class AppController extends ChangeNotifier {
     if (print && labelFormat == null) {
       throw const ApiException('Select a custom label format before saving.');
     }
-    final transactionId = activeTransactionIds[type];
+    var transactionId = activeTransactionIds[type];
     if (groupedRecordTypes.contains(type) && transactionId == null) {
-      throw const ApiException('Start a transaction before saving an entry.');
+      transactionId = await _startTransaction(type, announce: false);
     }
     double? motherCoilDebit;
     if (motherCoilSource != null) {
@@ -352,15 +352,8 @@ class AppController extends ChangeNotifier {
         if (testMode) {
           showMessage('$type saved to live inventory. Label preview is ready.');
         } else {
-          try {
-            await hardware.printLabel({...preview});
-            showMessage('$type saved and label printed.');
-          } catch (error) {
-            showMessage(
-              '$type saved, but the label could not print. Check the printer connection and try again.',
-              error: true,
-            );
-          }
+          unawaited(_printLabelInBackground(type, preview));
+          showMessage('$type saved. Printing label…');
         }
       } else {
         showMessage('$type saved.');
@@ -907,11 +900,18 @@ class AppController extends ChangeNotifier {
       activeTransactionIds[recordType];
 
   Future<void> startTransaction(String recordType) async {
+    await _startTransaction(recordType);
+  }
+
+  Future<String> _startTransaction(
+    String recordType, {
+    bool announce = true,
+  }) async {
     if (!groupedRecordTypes.contains(recordType)) {
       throw const ApiException('This screen does not use transaction groups.');
     }
     if (activeTransactionIds.containsKey(recordType)) {
-      throw const ApiException('This transaction is already active.');
+      return activeTransactionIds[recordType]!;
     }
     final token = session?.token;
     if (token == null) throw const ApiException('Staff login is required.');
@@ -930,10 +930,28 @@ class AppController extends ChangeNotifier {
       );
       activeTransactionIds[recordType] = transactionId;
       await _saveTransactionGroups();
-      showMessage('$recordType transaction started: $transactionId');
+      if (announce) {
+        showMessage('$recordType transaction started: $transactionId');
+      }
+      return transactionId;
     } finally {
       transactionUpdating = false;
       notifyListeners();
+    }
+  }
+
+  Future<void> _printLabelInBackground(
+    String recordType,
+    Map<String, dynamic> preview,
+  ) async {
+    try {
+      await hardware.printLabel({...preview});
+      showMessage('$recordType label printed.');
+    } catch (_) {
+      showMessage(
+        '$recordType was saved, but the label could not print. Check the printer connection and use Reprint.',
+        error: true,
+      );
     }
   }
 
@@ -983,10 +1001,17 @@ class AppController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> _saveTransactionGroups() => SharedPreferencesAsync().setString(
-    _transactionGroupsKey,
-    jsonEncode(activeTransactionIds),
-  );
+  Future<void> _saveTransactionGroups() async {
+    try {
+      await SharedPreferencesAsync().setString(
+        _transactionGroupsKey,
+        jsonEncode(activeTransactionIds),
+      );
+    } catch (_) {
+      // The server and in-memory transaction remain authoritative if local
+      // preference storage is temporarily unavailable.
+    }
+  }
 
   Future<void> exportPdf() async {
     final token = session?.token;

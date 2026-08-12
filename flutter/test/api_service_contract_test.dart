@@ -284,6 +284,7 @@ void main() {
       movementType: 'produced',
       transactionId: 'TXN-APP-1001',
     );
+    await Future<void>.delayed(Duration.zero);
     expect(requestNumber, 2);
   });
 

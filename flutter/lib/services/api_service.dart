@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -280,10 +281,12 @@ class ApiService {
         );
       }
       if (includeTransaction) {
-        await saveOperationalRecord(
-          token: token,
-          record: record,
-          transactionId: transactionId,
+        unawaited(
+          saveOperationalRecord(
+            token: token,
+            record: record,
+            transactionId: transactionId,
+          ),
         );
       }
       return;

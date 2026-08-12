@@ -578,8 +578,7 @@ class _ScrapPageState extends State<ScrapPage> {
           label: 'Save scrap weight',
           saving:
               widget.controller.saving || widget.controller.transactionUpdating,
-          enabled:
-              widget.controller.activeTransactionId('Scrap Weight') != null,
+          enabled: true,
           onSave: () => _save(
             context,
             () => widget.controller.saveRecord(
@@ -673,8 +672,7 @@ class _DrossPageState extends State<DrossPage> {
           label: 'Save dross',
           saving:
               widget.controller.saving || widget.controller.transactionUpdating,
-          enabled:
-              widget.controller.activeTransactionId('Dross Weight') != null,
+          enabled: true,
           onSave: () => _save(
             context,
             () => widget.controller.saveRecord(
@@ -781,7 +779,7 @@ class _LineOutputPageState extends State<LineOutputPage> {
           label: 'Save and print mother coil output',
           saving:
               widget.controller.saving || widget.controller.transactionUpdating,
-          enabled: widget.controller.activeTransactionId('Line Output') != null,
+          enabled: true,
           onSave: () => _save(context, () {
             if (selectedLine == null) {
               throw ApiException('Select a production line.');
@@ -1062,7 +1060,7 @@ class _BabyInwardPageState extends State<BabyInwardPage> {
           label: 'Save and print baby inward',
           saving:
               widget.controller.saving || widget.controller.transactionUpdating,
-          enabled: widget.controller.activeTransactionId('Baby Inward') != null,
+          enabled: true,
           onSave: () => _save(context, () {
             final missing = parameters
                 .where(
@@ -2344,14 +2342,21 @@ class _TransactionBar extends StatelessWidget {
     final active = transactionId != null;
     final busy = controller.transactionUpdating || controller.saving;
     return Card(
-      color: active ? const Color(0xFFEAF7F0) : const Color(0xFFFFF7E8),
+      color: active ? const Color(0xFFEAF7F0) : const Color(0xFFFFE8C2),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: active ? green : const Color(0xFFF08A24),
+          width: active ? 1 : 2,
+        ),
+      ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
         child: Row(
           children: [
             Icon(
               active ? Icons.play_circle_fill : Icons.pause_circle_outline,
-              color: active ? green : const Color(0xFF9A6A00),
+              color: active ? green : const Color(0xFFD96700),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -2368,7 +2373,7 @@ class _TransactionBar extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     transactionId ??
-                        'Start a transaction before saving or printing entries.',
+                        'Optional: start now, or the first Save will start it automatically.',
                     style: const TextStyle(
                       fontSize: 10,
                       color: Color(0xFF68756E),
@@ -2386,7 +2391,11 @@ class _TransactionBar extends StatelessWidget {
                       () => controller.startTransaction(recordType),
                     ),
               icon: const Icon(Icons.play_arrow),
-              label: const Text('Start'),
+              label: const Text('Start transaction'),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFD96700),
+                foregroundColor: Colors.white,
+              ),
             ),
             const SizedBox(width: 8),
             OutlinedButton.icon(
@@ -2431,7 +2440,7 @@ class _SaveBar extends StatelessWidget {
                 Text(
                   enabled
                       ? 'All required fields are ready'
-                      : 'Start transaction to enable saving',
+                      : 'Complete the required fields to save',
                   style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,

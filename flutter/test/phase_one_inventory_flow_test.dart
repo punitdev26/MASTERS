@@ -37,9 +37,7 @@ class _FakeApi extends ApiService {
     String? parentRecordId,
   }) async {
     reserveCoilIdCalls++;
-    return coilType == 'mother'
-        ? 'PL01-0001-130826'
-        : 'PL01-0001-001-130826';
+    return coilType == 'mother' ? 'PL01MC2608131' : 'PL01BC2608131';
   }
 
   @override
@@ -248,8 +246,6 @@ void main() {
       );
       controller.testMode = true;
       controller.setTestWeight(510);
-      controller.activeTransactionIds['Line Output'] = 'TXN-LIVE-1';
-
       final record = await controller.saveLineOutput(
         line: controller.masterData.productionLines.single,
         coil: 'Standard Mother',
@@ -264,10 +260,15 @@ void main() {
       );
 
       expect(api.reserveCoilIdCalls, 1);
+      expect(api.startGroupCalls, 1);
       expect(api.inventoryCalls, hasLength(1));
       expect(api.inventoryCalls.single.category, 'mother_coil');
-      expect(api.inventoryCalls.single.transactionId, 'TXN-LIVE-1');
-      expect(record.id, 'PL01-0001-130826');
+      expect(api.inventoryCalls.single.transactionId, isNotNull);
+      expect(
+        controller.activeTransactionId('Line Output'),
+        api.inventoryCalls.single.transactionId,
+      );
+      expect(record.id, 'PL01MC2608131');
       expect(record.isTest, isFalse);
       expect(controller.lastLabelPreview?['id'], record.id);
       expect(hardware.printCalls, 0);
