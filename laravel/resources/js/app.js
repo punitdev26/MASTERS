@@ -153,10 +153,23 @@ $$('[data-edit-line]').forEach((button) => button.addEventListener('click', () =
 
 const stockItemsNode = $('#stock-items-json');
 if (stockItemsNode) {
-    const items = JSON.parse(stockItemsNode.textContent); const category = $('[data-stock-category]'); const target = $('[data-stock-item]');
-    const populate = () => { const rows = items[category.value] || []; target.innerHTML = '<option value="">Select item / type</option>' + rows.map((row) => `<option value="${row.id}">${escapeHtml(row.name)}</option>`).join(''); };
-    category.addEventListener('change', populate); if (category.value) populate();
+    const items = JSON.parse(stockItemsNode.textContent);
+    $$('[data-stock-form]').forEach((form) => {
+        const category = $('[data-stock-category]', form);
+        const target = $('[data-stock-item]', form);
+        if (!category || !target) return;
+        const populate = () => {
+            const rows = items[category.value] || [];
+            target.innerHTML = '<option value="">Select item / type</option>' + rows.map((row) => `<option value="${row.id}">${escapeHtml(row.name)}</option>`).join('');
+        };
+        category.addEventListener('change', populate);
+        populate();
+    });
 }
+
+$('[data-danger-clear-form]')?.addEventListener('submit', (event) => {
+    if (!confirm('This will delete all inventory ledger rows and reset coil ID reservations. Continue?')) event.preventDefault();
+});
 
 function escapeHtml(value) {
     const div = document.createElement('div'); div.textContent = String(value ?? ''); return div.innerHTML;

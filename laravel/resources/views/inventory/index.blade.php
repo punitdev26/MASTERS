@@ -5,7 +5,7 @@
     <div class="inventory-page">
         <section class="master-hero inventory-hero">
             <div class="master-hero-copy"><p class="eyebrow">Stock control</p><h1>Inventory</h1><p>Filter movements, review bucket summaries and record stock activity.</p><div class="inventory-jump-links"><a href="#bucket-summary">Bucket summary</a><a href="#movement-ledger">Movement ledger</a></div></div>
-            <div class="master-hero-actions"><div class="master-summary"><span>Ledger records</span><strong>{{ number_format($transactions->total()) }}</strong></div><button class="button primary master-create-button" data-drawer-open="create-drawer"><span>＋</span>Record movement</button></div>
+            <div class="master-hero-actions"><div class="master-summary"><span>Ledger records</span><strong>{{ number_format($transactions->total()) }}</strong></div><button class="button ghost master-create-button" data-drawer-open="import-drawer"><span>⇧</span>Import opening stock</button><button class="button primary master-create-button" data-drawer-open="create-drawer"><span>＋</span>Record movement</button></div>
         </section>
 
         <div class="operations-strip inventory-metrics">
@@ -48,6 +48,33 @@
     </div>
 
     <div class="drawer-backdrop" data-drawer-close></div>
+    <aside id="import-drawer" class="drawer" aria-hidden="true">
+        <form method="POST" action="{{ route('inventory.import-opening-stock') }}" class="drawer-form" enctype="multipart/form-data" data-stock-form>
+            @csrf
+            <div class="drawer-header"><div><p class="eyebrow">Opening stock</p><h2>Import coil stock</h2><p>Upload CSV from Excel. Mother Coil: Coil No, Alloy, Size, OD, WT. Baby Coil: Baby Coil No, Mother Coil No, Alloy, Size, OD, WT.</p></div><button type="button" class="icon-button" data-drawer-close>×</button></div>
+            <div class="drawer-body grid-form">
+                <label class="field full"><span>Import type *</span><select name="category" required data-stock-category><option value="mother_coil">Mother Coil opening stock</option><option value="baby_product">Baby Coil opening stock</option></select></label>
+                <label class="field full"><span>Item / Product *</span><select name="item_id" required data-stock-item><option value="">Select item / type</option></select></label>
+                <label class="field full"><span>Production line *</span><select name="production_line_id" required><option value="">Select production line</option>@foreach($lines as $line)<option value="{{ $line->id }}">{{ $line->name }}{{ $line->code ? ' · '.$line->code : '' }}</option>@endforeach</select></label>
+                <label class="field full"><span>CSV file *</span><input type="file" name="stock_file" accept=".csv,text/csv" required></label>
+                <div class="field full"><span>Templates</span><div class="drawer-actions-inline"><a class="button ghost small" href="{{ route('inventory.import-template','mother-coil') }}">Mother Coil CSV</a><a class="button ghost small" href="{{ route('inventory.import-template','baby-coil') }}">Baby Coil CSV</a></div></div>
+            </div>
+            <div class="drawer-footer"><button type="button" class="button ghost" data-drawer-close>Cancel</button><button class="button primary">Import stock</button></div>
+        </form>
+    </aside>
+
+    @if(auth()->user()?->role !== 'staff')
+        <section class="panel inventory-data-panel">
+            <div class="panel-heading inventory-panel-heading"><div><p class="eyebrow">Admin reset</p><h2>Clear inventory ledger</h2><span>Deletes inventory rows and coil ID reservations. Master data stays unchanged.</span></div></div>
+            <form method="POST" action="{{ route('inventory.clear') }}" class="filter-bar inventory-filters" data-danger-clear-form>
+                @csrf
+                @method('DELETE')
+                <label class="search-field"><span>Type CLEAR INVENTORY</span><input name="confirmation" placeholder="CLEAR INVENTORY" autocomplete="off" required></label>
+                <button class="button danger filter-submit" type="submit">Clear inventory</button>
+            </form>
+        </section>
+    @endif
+
     <aside id="create-drawer" class="drawer" aria-hidden="true">
         <form method="POST" action="{{ route('inventory.store') }}" class="drawer-form" data-stock-form>
             @csrf

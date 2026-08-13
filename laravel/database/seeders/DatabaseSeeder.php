@@ -22,7 +22,7 @@ class DatabaseSeeder extends Seeder
     {
         $admin = User::updateOrCreate(
             ['email' => 'admin@masterindia.in'],
-            ['name' => 'Master India Admin', 'password' => Hash::make('ChangeMe@123')]
+            ['name' => 'Master India Admin', 'password' => Hash::make('admin')]
         );
 
         $motherStandard = MotherCoilProduct::create(['name' => 'Standard Aluminium Mother Coil']);

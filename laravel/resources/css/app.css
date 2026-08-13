@@ -261,6 +261,8 @@ input:focus,select:focus,textarea:focus { border-color:#47aead; box-shadow:0 0 0
 @media (max-width:480px) { .weighbridge-stats { grid-template-columns:1fr; }.weighbridge-stats article:last-child { grid-column:auto; }.report-filter-grid { grid-template-columns:1fr; }.report-filter-grid .report-search { grid-column:auto; } }
 
 /* Detailed inventory and dispatch reporting */
+.button.danger { border-color:#f0c3bf; background:#b42318; color:#fff; }.button.danger:hover { background:#9b1c13; box-shadow:0 8px 20px rgba(180,35,24,.16); }
+.drawer-actions-inline { display:flex; flex-wrap:wrap; gap:8px; }
 body.page-navigating::before { content:""; position:fixed; z-index:1000; top:0; left:0; width:42%; height:3px; background:linear-gradient(90deg,#13b8b5,#74dfc7); box-shadow:0 0 13px rgba(19,184,181,.55); animation:page-progress .7s ease-out forwards; }
 @keyframes page-progress { from{width:7%;opacity:.7} to{width:86%;opacity:1} }
 .category-report-hero,.dispatch-hero { background:linear-gradient(125deg,#fff 0%,#fbfdfd 58%,#e8f7f5 100%); }

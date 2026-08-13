@@ -11,7 +11,7 @@
     </a>
     <div class="login-grid">
         <section class="login-story">
-            <div class="login-brand"><span>MI</span>PUNIT INSTRUMENT PVT. LTD. × MASTERS INDIA PVT. LTD.</div>
+            <div class="login-brand"><span>MI</span>Punit ERP × Masters India Pvt. Ltd.</div>
             <div class="max-w-xl">
                 <p class="eyebrow light">Inventory control, made clear</p>
                 <h1>Know what is in stock.<br><em>Act with confidence.</em></h1>
@@ -25,7 +25,7 @@
                 <div class="brand-mark large">MI</div>
                 <p class="eyebrow">Secure workspace</p>
                 <h2>Welcome back</h2>
-                <p class="login-partnership">Punit Instrument Pvt. Ltd. <strong>×</strong> Masters India Pvt. Ltd.</p>
+                <p class="login-partnership">Punit ERP <strong>×</strong> Masters India Pvt. Ltd.</p>
                 <p class="text-slate-500">Sign in to manage Masters India operations.</p>
                 @if($errors->any())<div class="form-alert">{{ $errors->first() }}</div>@endif
                 <label class="field"><span>Email address</span><input type="email" name="email" value="{{ old('email') }}" autocomplete="email" required autofocus placeholder="admin@masterindia.in"></label>

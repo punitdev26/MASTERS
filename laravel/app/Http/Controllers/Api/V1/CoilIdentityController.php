@@ -35,17 +35,13 @@ class CoilIdentityController extends Controller
             if (! $mother || (int) $mother->production_line_id !== (int) $line->id) {
                 throw ValidationException::withMessages(['parent_record_id' => 'The selected Mother Coil ID does not belong to this production line.']);
             }
-            $alreadyConverted = InventoryTransaction::query()
-                ->where('stock_category', 'baby_product')
-                ->where('parent_record_id', $parent)
-                ->exists();
             $activeReservation = DB::table('coil_identity_reservations')
                 ->where('coil_type', 'baby')
                 ->where('parent_record_id', $parent)
                 ->whereNull('consumed_at')
                 ->exists();
-            if ($alreadyConverted || $activeReservation) {
-                throw ValidationException::withMessages(['parent_record_id' => 'This Mother Coil ID has already been converted or has an active Baby Coil ID reservation.']);
+            if ($activeReservation) {
+                throw ValidationException::withMessages(['parent_record_id' => 'This Mother Coil ID already has an active Baby Coil ID reservation.']);
             }
         } else {
             $parent = null;

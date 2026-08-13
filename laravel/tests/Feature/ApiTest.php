@@ -91,6 +91,12 @@ class ApiTest extends TestCase
             'stock_category' => 'baby_product', 'item_id' => $product->id, 'movement_type' => 'produced',
             'quantity' => 0.040, 'unit' => 'kg', 'remarks' => 'Baby Inward · MC-HL8IZV5WRQ-777B',
         ]);
+        InventoryTransaction::create([
+            'transaction_date' => '2026-08-11', 'reference_number' => 'API-CONSUME-MC-001-MC',
+            'record_id' => 'BC-HL8IZV5WRQ-777B-MC', 'parent_record_id' => 'MC-HL8IZV5WRQ-777B',
+            'stock_category' => 'mother_coil', 'item_id' => $motherProduct->id, 'movement_type' => 'outward',
+            'quantity' => 0.040, 'unit' => 'kg', 'remarks' => 'Baby Inward · Mother Coil MC-HL8IZV5WRQ-777B',
+        ]);
         $this->withToken($token)->getJson('/api/v1/inventory/available-mother-coils')
             ->assertOk()->assertJsonMissing(['record_id' => 'MC-HL8IZV5WRQ-777B']);
 

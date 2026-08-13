@@ -3,11 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Models\InventoryTransaction;
+use App\Models\InventoryTransactionGroup;
 use App\Models\ProductionLine;
 use App\Services\AuditService;
 use App\Services\StockService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class InventoryController extends Controller
 {
@@ -105,6 +108,108 @@ class InventoryController extends Controller
         }, 'master-india-inventory-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv']);
     }
 
+    public function importTemplate(string $category)
+    {
+        abort_unless(in_array($category, ['mother-coil', 'baby-coil'], true), 404);
+        $headers = $category === 'mother-coil'
+            ? ['Coil No', 'Alloy', 'Size', 'OD', 'WT']
+            : ['Baby Coil No', 'Mother Coil No', 'Alloy', 'Size', 'OD', 'WT'];
+        $sample = $category === 'mother-coil'
+            ? ['1260812043', '8011', '250 MM', '1200', '1000']
+            : ['1260812043B1', '1260812043', '8011', '250 MM', '1200', '125'];
+
+        return response()->streamDownload(function () use ($headers, $sample) {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, $headers);
+            fputcsv($out, $sample);
+            fclose($out);
+        }, $category.'-opening-stock-template.csv', ['Content-Type' => 'text/csv']);
+    }
+
+    public function importOpeningStock(Request $request)
+    {
+        $data = $request->validate([
+            'category' => ['required', Rule::in(['mother_coil', 'baby_product'])],
+            'item_id' => ['required', 'integer'],
+            'production_line_id' => ['required', 'integer', 'exists:production_lines,id'],
+            'stock_file' => ['required', 'file', 'mimes:csv,txt', 'max:2048'],
+        ]);
+        $model = StockService::modelFor($data['category']);
+        abort_unless($model::whereKey($data['item_id'])->exists(), 422, 'The selected stock item is invalid.');
+
+        $rows = $this->readOpeningStockCsv($request->file('stock_file')->getRealPath());
+        if (empty($rows)) {
+            throw ValidationException::withMessages(['stock_file' => 'Upload a CSV with at least one stock row.']);
+        }
+
+        $result = DB::transaction(function () use ($rows, $data, $request) {
+            $count = 0;
+            $first = null;
+            foreach ($rows as $index => $row) {
+                $coilNo = $this->openingStockValue($row, $data['category'] === 'mother_coil' ? ['coil no', 'coilno', 'sr no', 'serial no'] : ['baby coil no', 'coil no', 'coilno', 'sr no']);
+                $motherNo = $this->openingStockValue($row, ['mother coil no', 'mother coil', 'mc no']);
+                $weight = (float) $this->openingStockValue($row, ['wt', 'weight', 'weight kg', 'net', 'net weight']);
+                if ($coilNo === '' || $weight <= 0) {
+                    throw ValidationException::withMessages(['stock_file' => 'Row '.($index + 2).' needs Coil No and WT greater than zero.']);
+                }
+                if ($data['category'] === 'baby_product' && $motherNo === '') {
+                    throw ValidationException::withMessages(['stock_file' => 'Row '.($index + 2).' needs Mother Coil No for baby coil opening stock.']);
+                }
+                if (InventoryTransaction::where('record_id', $coilNo)->exists()) {
+                    throw ValidationException::withMessages(['stock_file' => 'Row '.($index + 2).' uses duplicate Coil No '.$coilNo.'.']);
+                }
+                $transaction = InventoryTransaction::create([
+                    'transaction_date' => now()->toDateString(),
+                    'reference_number' => 'OPEN-'.$coilNo,
+                    'record_id' => $coilNo,
+                    'parent_record_id' => $data['category'] === 'baby_product' ? $motherNo : null,
+                    'invoice_number' => $this->openingStockRemarks($row),
+                    'stock_category' => $data['category'],
+                    'item_id' => $data['item_id'],
+                    'production_line_id' => $data['production_line_id'],
+                    'movement_type' => 'inward',
+                    'source_module' => 'admin_inventory',
+                    'quantity' => $weight,
+                    'gross_weight' => $weight,
+                    'tare_weight' => 0,
+                    'net_weight' => $weight,
+                    'unit' => 'kg',
+                    'remarks' => 'Opening stock import',
+                    'created_by' => $request->user()->id,
+                ]);
+                $first ??= $transaction;
+                $count++;
+            }
+
+            return ['count' => $count, 'first' => $first];
+        });
+
+        if ($result['first']) {
+            AuditService::record('imported', $result['first'], ['rows' => $result['count'], 'category' => $data['category']]);
+        }
+
+        return redirect()->route('inventory.index')->with('success', $result['count'].' opening stock rows imported successfully.');
+    }
+
+    public function clear(Request $request)
+    {
+        $data = $request->validate([
+            'confirmation' => ['required', 'string', 'in:CLEAR INVENTORY'],
+        ]);
+
+        $deleted = DB::transaction(function () {
+            $transactions = InventoryTransaction::count();
+            InventoryTransaction::query()->delete();
+            InventoryTransactionGroup::query()->delete();
+            DB::table('coil_identity_reservations')->delete();
+            DB::table('coil_id_sequences')->update(['last_serial' => 0, 'updated_at' => now()]);
+
+            return $transactions;
+        });
+
+        return redirect()->route('inventory.index')->with('success', 'Inventory cleared. Removed '.$deleted.' ledger rows; master data is unchanged.');
+    }
+
     private function validatedFilters(Request $request): array
     {
         return $request->validate([
@@ -136,5 +241,49 @@ class InventoryController extends Controller
         }
 
         return $query;
+    }
+
+    private function readOpeningStockCsv(string $path): array
+    {
+        $handle = fopen($path, 'r');
+        if (! $handle) {
+            return [];
+        }
+        $header = fgetcsv($handle);
+        if (! $header) {
+            fclose($handle);
+            return [];
+        }
+        $keys = array_map(fn ($value) => str((string) $value)->lower()->trim()->replace(['.', '_'], ' ')->squish()->toString(), $header);
+        $rows = [];
+        while (($line = fgetcsv($handle)) !== false) {
+            if (! collect($line)->filter(fn ($value) => trim((string) $value) !== '')->count()) {
+                continue;
+            }
+            $rows[] = collect($keys)->mapWithKeys(fn ($key, $index) => [$key => trim((string) ($line[$index] ?? ''))])->all();
+        }
+        fclose($handle);
+
+        return $rows;
+    }
+
+    private function openingStockValue(array $row, array $keys): string
+    {
+        foreach ($keys as $key) {
+            $normalized = str($key)->lower()->trim()->replace(['.', '_'], ' ')->squish()->toString();
+            if (array_key_exists($normalized, $row) && trim((string) $row[$normalized]) !== '') {
+                return trim((string) $row[$normalized]);
+            }
+        }
+
+        return '';
+    }
+
+    private function openingStockRemarks(array $row): string
+    {
+        return collect(['alloy' => 'Alloy', 'size' => 'Size', 'od' => 'OD'])
+            ->map(fn ($label, $key) => ($row[$key] ?? '') !== '' ? $label.': '.$row[$key] : null)
+            ->filter()
+            ->join(' | ');
     }
 }

@@ -44,7 +44,7 @@ Open `http://127.0.0.1:8000`.
 Demo administrator account:
 
 - Email: `admin@masterindia.in`
-- Password: `ChangeMe@123`
+- Password: `admin`
 
 Change the administrator password immediately after first deployment. The demo seed should not be run on an existing production database.
 

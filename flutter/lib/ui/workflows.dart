@@ -519,7 +519,11 @@ class ScrapPage extends StatefulWidget {
 }
 
 class _ScrapPageState extends State<ScrapPage> {
-  String mode = 'Scrap yard to line', staff = '', line = '', material = '';
+  String mode = 'Scrap yard to line',
+      staff = '',
+      line = '',
+      material = '',
+      motherId = '';
   final tare = TextEditingController();
   @override
   void dispose() {
@@ -536,6 +540,24 @@ class _ScrapPageState extends State<ScrapPage> {
       material,
       _names(data.itemsByCategory['scrap'] ?? const []),
     );
+    final selectedLine = data.productionLines
+        .where((item) => item.name == line)
+        .firstOrNull;
+    final motherCoils = widget.controller.availableMotherCoils
+        .where(
+          (record) =>
+              mode == 'Production line to scrap' &&
+              (selectedLine == null ||
+                  record.productionLineId == selectedLine.id ||
+                  record.variant.toLowerCase() ==
+                      selectedLine.name.toLowerCase()),
+        )
+        .toList();
+    final motherIds = motherCoils.map((record) => record.id).toList();
+    motherId = _valid(motherId, motherIds);
+    final selectedMotherCoil = motherCoils
+        .where((record) => record.id == motherId)
+        .firstOrNull;
     return _WorkflowPage(
       eyebrow: 'INTERNAL MOVEMENT',
       title: 'Scrap weighing',
@@ -546,7 +568,7 @@ class _ScrapPageState extends State<ScrapPage> {
           recordType: 'Scrap Weight',
         ),
         _Segmented(
-          values: const ['Scrap yard to line', 'Line to scrap yard'],
+          values: const ['Scrap yard to line', 'Production line to scrap'],
           value: mode,
           onChanged: (v) => setState(() => mode = v),
         ),
@@ -563,7 +585,10 @@ class _ScrapPageState extends State<ScrapPage> {
               label: 'Production line',
               value: line,
               options: _names(data.productionLines),
-              onChanged: (v) => setState(() => line = v),
+              onChanged: (v) => setState(() {
+                line = v;
+                motherId = '';
+              }),
             ),
             _SelectField(
               label: 'Raw material',
@@ -571,8 +596,26 @@ class _ScrapPageState extends State<ScrapPage> {
               options: _names(data.itemsByCategory['scrap'] ?? const []),
               onChanged: (v) => setState(() => material = v),
             ),
+            if (mode == 'Production line to scrap')
+              _SelectField(
+                label: 'Mother Coil ID',
+                value: motherId,
+                options: motherIds,
+                onChanged: (v) => setState(() => motherId = v),
+              ),
           ],
         ),
+        if (selectedMotherCoil != null)
+          Card(
+            color: const Color(0xFFEAF7F0),
+            child: ListTile(
+              leading: const Icon(Icons.inventory_2_outlined, color: green),
+              title: Text(selectedMotherCoil.id),
+              subtitle: Text(
+                '${_weight(widget.controller.motherCoilRemaining(selectedMotherCoil))} kg remaining in selected Mother Coil',
+              ),
+            ),
+          ),
         WeightPanel(controller: widget.controller, tare: tare),
         _SaveBar(
           label: 'Save scrap weight',
@@ -581,20 +624,13 @@ class _ScrapPageState extends State<ScrapPage> {
           enabled: true,
           onSave: () => _save(
             context,
-            () => widget.controller.saveRecord(
-              type: 'Scrap Weight',
-              invoice: 'INTERNAL',
+            () => widget.controller.saveScrapWeight(
+              mode: mode,
+              line: line,
               material: material,
-              variant: '$mode · $line',
               gross: widget.controller.liveWeight,
               tare: _tare(tare),
-              inventoryMovement: mode == 'Scrap yard to line'
-                  ? 'used'
-                  : 'produced',
-              inventorySourceModule: mode == 'Scrap yard to line'
-                  ? 'scrap_yard_to_line'
-                  : 'line_to_scrap_yard',
-              inventoryRemarks: '$mode · $line · $material',
+              motherCoil: selectedMotherCoil,
             ),
           ),
         ),
@@ -707,6 +743,7 @@ class LineOutputPage extends StatefulWidget {
 
 class _LineOutputPageState extends State<LineOutputPage> {
   String line = '', coil = '', alloy = '', labelFormatId = '';
+  bool printLabel = true;
   final tare = TextEditingController();
   @override
   void dispose() {
@@ -767,16 +804,26 @@ class _LineOutputPageState extends State<LineOutputPage> {
               options: _names(data.metalAlloys),
               onChanged: (v) => setState(() => alloy = v),
             ),
-            _CustomLabelFormatField(
-              value: labelFormatId,
-              formats: labelFormats,
-              onChanged: (value) => setState(() => labelFormatId = value),
+            if (printLabel)
+              _CustomLabelFormatField(
+                value: labelFormatId,
+                formats: labelFormats,
+                onChanged: (value) => setState(() => labelFormatId = value),
+              ),
+            SwitchListTile(
+              value: printLabel,
+              onChanged: (value) => setState(() => printLabel = value),
+              title: const Text('Print mother coil label'),
+              subtitle: const Text('Turn off to save stock without printing.'),
+              contentPadding: EdgeInsets.zero,
             ),
           ],
         ),
         WeightPanel(controller: widget.controller, tare: tare),
         _SaveBar(
-          label: 'Save and print mother coil output',
+          label: printLabel
+              ? 'Save and print mother coil output'
+              : 'Save mother coil output',
           saving:
               widget.controller.saving || widget.controller.transactionUpdating,
           enabled: true,
@@ -791,6 +838,7 @@ class _LineOutputPageState extends State<LineOutputPage> {
               gross: widget.controller.liveWeight,
               tare: _tare(tare),
               labelFormat: labelFormat,
+              printLabel: printLabel,
             );
           }),
         ),

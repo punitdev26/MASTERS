@@ -22,6 +22,7 @@ class InventoryTransaction extends Model
         'line_output' => 'Line output',
         'baby_inward' => 'Baby inward',
         'baby_inward_mother_consumption' => 'Baby inward · Mother Coil consumption',
+        'line_to_scrap_yard_mother_consumption' => 'Line to Scrap Yard · Mother Coil consumption',
         'coil_dispatch' => 'Coil dispatch',
     ];
 

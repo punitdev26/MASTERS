@@ -166,7 +166,15 @@ class AppController extends ChangeNotifier {
           .map((item) => WeightRecord.fromJson(Map<String, dynamic>.from(item)))
           .map(_withWeighbridgeDetails)
           .toList();
-      webRecords = private;
+      var availableMotherCoils = const <WeightRecord>[];
+      try {
+        availableMotherCoils = await api.loadAvailableMotherCoils(token);
+      } catch (_) {}
+      final privateIds = private.map((item) => item.id).toSet();
+      webRecords = [
+        ...availableMotherCoils.where((item) => !privateIds.contains(item.id)),
+        ...private,
+      ];
       final ids = private.map((item) => item.receipt).toSet();
       records = [
         ...private,
@@ -201,6 +209,7 @@ class AppController extends ChangeNotifier {
     CustomLabel? labelFormat,
     WeightRecord? inventorySource,
     WeightRecord? motherCoilSource,
+    WeightRecord? scrapMotherCoilSource,
     bool postInventory = true,
     String? inventoryMovement,
     String? inventorySourceModule,
@@ -257,7 +266,20 @@ class AppController extends ChangeNotifier {
         throw const ApiException('Select an available web Mother Coil ID.');
       }
       final remaining = motherCoilRemaining(motherCoilSource);
-      motherCoilDebit = remaining;
+      motherCoilDebit = net;
+      if (motherCoilDebit > remaining) {
+        throw ApiException(
+          'Baby coil weight exceeds the ${remaining.toStringAsFixed(3)} kg available in this Mother Coil.',
+        );
+      }
+    }
+    if (scrapMotherCoilSource != null) {
+      final remaining = motherCoilRemaining(scrapMotherCoilSource);
+      if (net > remaining) {
+        throw ApiException(
+          'Scrap weight exceeds the ${remaining.toStringAsFixed(3)} kg available in this Mother Coil.',
+        );
+      }
     }
     saving = true;
     notifyListeners();
@@ -322,7 +344,7 @@ class AppController extends ChangeNotifier {
           remarks: inventoryRemarks,
           weighbridgeEntryId: weighbridgeEntryId,
           transactionId: transactionId,
-          parentRecordId: parentRecordId,
+          parentRecordId: parentRecordId ?? scrapMotherCoilSource?.id,
         );
       } else {
         await api.saveOperationalRecord(token: session!.token, record: record);
@@ -553,14 +575,33 @@ class AppController extends ChangeNotifier {
 
   double motherCoilRemaining(WeightRecord source) {
     final code = source.id.trim().toLowerCase();
-    final convertedToBaby = records.any(
+    final hasOriginalLocalRecord = records.any(
       (record) =>
-          record.type == 'Baby Inward' &&
-          record.isTest == source.isTest &&
-          (record.invoice.trim().toLowerCase() == code ||
-              record.variant.trim().toLowerCase() == code),
+          record.type == 'Line Output' &&
+          record.id.trim().toLowerCase() == code &&
+          record.receipt == source.receipt,
     );
-    if (convertedToBaby) return 0;
+    if (!hasOriginalLocalRecord) {
+      return double.parse(source.net.clamp(0, source.net).toStringAsFixed(3));
+    }
+    final babyConsumed = records
+        .where(
+          (record) =>
+              record.type == 'Baby Inward' &&
+              record.isTest == source.isTest &&
+              (record.invoice.trim().toLowerCase() == code ||
+                  record.variant.trim().toLowerCase() == code),
+        )
+        .fold<double>(0, (total, record) => total + record.net);
+    final scrapConsumed = records
+        .where(
+          (record) =>
+              record.type == 'Scrap Weight' &&
+              record.isTest == source.isTest &&
+              (record.invoice.trim().toLowerCase() == code ||
+                  record.sourceReceipt?.trim().toLowerCase() == code),
+        )
+        .fold<double>(0, (total, record) => total + record.net);
     final dispatched = records
         .where(
           (record) =>
@@ -570,7 +611,9 @@ class AppController extends ChangeNotifier {
         )
         .fold<double>(0, (total, record) => total + record.net);
     return double.parse(
-      (source.net - dispatched).clamp(0, source.net).toStringAsFixed(3),
+      (source.net - babyConsumed - scrapConsumed - dispatched)
+          .clamp(0, source.net)
+          .toStringAsFixed(3),
     );
   }
 
@@ -581,6 +624,7 @@ class AppController extends ChangeNotifier {
     required double gross,
     required double tare,
     required CustomLabel? labelFormat,
+    bool printLabel = true,
   }) async {
     final id = await _coilId(type: 'mother', line: line);
     return saveRecord(
@@ -590,7 +634,7 @@ class AppController extends ChangeNotifier {
       variant: line.name,
       gross: gross,
       tare: tare,
-      print: true,
+      print: printLabel,
       labelFormat: labelFormat,
       recordId: id,
       productionLineId: line.id,
@@ -662,6 +706,36 @@ class AppController extends ChangeNotifier {
               .map((entry) => '${entry.key}: ${entry.value}')
               .join(' · '),
       },
+    );
+  }
+
+  Future<WeightRecord> saveScrapWeight({
+    required String mode,
+    required String line,
+    required String material,
+    required double gross,
+    required double tare,
+    WeightRecord? motherCoil,
+  }) {
+    final fromMotherCoil =
+        (mode == 'Production line to scrap' || mode == 'Line to scrap yard') &&
+        motherCoil != null;
+    return saveRecord(
+      type: 'Scrap Weight',
+      invoice: fromMotherCoil ? motherCoil.id : 'INTERNAL',
+      material: material,
+      variant: '$mode · $line',
+      gross: gross,
+      tare: tare,
+      inventoryMovement: mode == 'Scrap yard to line' ? 'used' : 'produced',
+      inventorySourceModule: mode == 'Scrap yard to line'
+          ? 'scrap_yard_to_line'
+          : 'line_to_scrap_yard',
+      inventoryRemarks: fromMotherCoil
+          ? '$mode · $line · $material · Mother Coil ${motherCoil.id}'
+          : '$mode · $line · $material',
+      scrapMotherCoilSource: fromMotherCoil ? motherCoil : null,
+      sourceReceipt: fromMotherCoil ? motherCoil.id : null,
     );
   }
 

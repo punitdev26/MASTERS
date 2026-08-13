@@ -31,7 +31,10 @@ Route::middleware(['auth', 'user.active'])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
     Route::get('/inventory/export', [InventoryController::class, 'export'])->name('inventory.export');
+    Route::get('/inventory/import-template/{category}', [InventoryController::class, 'importTemplate'])->name('inventory.import-template');
     Route::get('/inventory', [InventoryController::class, 'index'])->name('inventory.index');
+    Route::post('/inventory/import-opening-stock', [InventoryController::class, 'importOpeningStock'])->middleware('admin.only')->name('inventory.import-opening-stock');
+    Route::delete('/inventory/clear', [InventoryController::class, 'clear'])->middleware('admin.only')->name('inventory.clear');
     Route::post('/inventory', [InventoryController::class, 'store'])->name('inventory.store');
 
     Route::get('/inventory-reports/{report}/export', [InventoryReportController::class, 'export'])->name('inventory-reports.export');

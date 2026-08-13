@@ -70,15 +70,11 @@ class InventoryController extends Controller
             'item_id' => ['nullable', 'integer', 'exists:mother_coil_products,id'],
             'per_page' => ['nullable', 'integer', 'between:1,100'],
         ]);
-        $consumedIds = $this->consumedMotherCoilRecordIds();
         $query = InventoryTransaction::with(['productionLine', 'transactionGroup'])
             ->where('stock_category', 'mother_coil')
             ->whereIn('movement_type', ['inward', 'produced'])
             ->whereNotNull('record_id')
             ->where('record_id', '!=', '');
-        if ($consumedIds->isNotEmpty()) {
-            $query->whereNotIn('record_id', $consumedIds);
-        }
         if (! empty($data['production_line_id'])) {
             $query->where('production_line_id', $data['production_line_id']);
         }
@@ -87,7 +83,13 @@ class InventoryController extends Controller
         }
 
         $rows = $query->latest('transaction_date')->latest()->paginate($data['per_page'] ?? 100);
-        $rows->through(fn ($row) => $this->transform($row));
+        $rows->through(function ($row) {
+            $transformed = $this->transform($row);
+            $transformed['remaining_quantity'] = StockService::currentStockForRecord('mother_coil', $row->record_id);
+
+            return $transformed;
+        });
+        $rows->setCollection($rows->getCollection()->filter(fn ($row) => ($row['remaining_quantity'] ?? 0) > 0)->values());
 
         return response()->json($rows);
     }
@@ -184,8 +186,31 @@ class InventoryController extends Controller
                 return response()->json(['message' => 'Validation failed.', 'errors' => ['quantity' => ['Not enough stock. Available: '.number_format($available, 3).' '.$data['unit']]]], 422);
             }
         }
+        if (($data['source_module'] ?? null) === 'line_to_scrap_yard' && ! empty($data['parent_record_id'])) {
+            $mother = InventoryTransaction::query()
+                ->where('stock_category', 'mother_coil')
+                ->where('record_id', $data['parent_record_id'])
+                ->whereIn('movement_type', ['inward', 'produced'])
+                ->first();
+            if (! $mother) {
+                return response()->json(['message' => 'Validation failed.', 'errors' => ['parent_record_id' => ['Select a valid Mother Coil ID for scrap generation.']]], 422);
+            }
+            if (! empty($data['production_line_id']) && (int) $mother->production_line_id !== (int) $data['production_line_id']) {
+                return response()->json(['message' => 'Validation failed.', 'errors' => ['parent_record_id' => ['The selected Mother Coil does not belong to this production line.']]], 422);
+            }
+            $remaining = StockService::currentStockForRecord('mother_coil', $data['parent_record_id']);
+            if ((float) $data['quantity'] > $remaining) {
+                return response()->json(['message' => 'Validation failed.', 'errors' => ['quantity' => ['Mother Coil balance is only '.number_format($remaining, 3).' '.$data['unit'].'.']]], 422);
+            }
+            $data['mother_consumption'] = [
+                'item_id' => $mother->item_id,
+                'production_line_id' => $mother->production_line_id,
+            ];
+        }
         $data['created_by'] = $request->user()->id;
         $row = DB::transaction(function () use ($data) {
+            $motherConsumption = $data['mother_consumption'] ?? null;
+            unset($data['mother_consumption']);
             $expectedType = match ($data['source_module'] ?? null) {
                 'line_output' => 'mother',
                 'baby_inward' => 'baby',
@@ -206,6 +231,28 @@ class InventoryController extends Controller
             }
 
             $created = InventoryTransaction::create($data);
+            if ($motherConsumption) {
+                InventoryTransaction::create([
+                    'transaction_group_id' => $data['transaction_group_id'] ?? null,
+                    'transaction_date' => $data['transaction_date'],
+                    'reference_number' => $data['reference_number'].'-MC-SCRAP',
+                    'record_id' => $data['record_id'].'-MC-SCRAP',
+                    'parent_record_id' => $data['parent_record_id'],
+                    'invoice_number' => $data['invoice_number'] ?? null,
+                    'stock_category' => 'mother_coil',
+                    'item_id' => $motherConsumption['item_id'],
+                    'production_line_id' => $motherConsumption['production_line_id'],
+                    'movement_type' => 'used',
+                    'source_module' => 'line_to_scrap_yard_mother_consumption',
+                    'quantity' => $data['quantity'],
+                    'gross_weight' => $data['gross_weight'] ?? null,
+                    'tare_weight' => $data['tare_weight'] ?? null,
+                    'net_weight' => $data['net_weight'] ?? null,
+                    'unit' => $data['unit'],
+                    'remarks' => 'Production scrap generated from Mother Coil '.$data['parent_record_id'],
+                    'created_by' => $data['created_by'],
+                ]);
+            }
             if ($reservation) {
                 DB::table('coil_identity_reservations')->where('id', $reservation->id)->update(['consumed_at' => now(), 'updated_at' => now()]);
             }

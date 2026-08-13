@@ -56,6 +56,77 @@ class CoilTraceabilityTest extends TestCase
         $this->assertDatabaseHas('inventory_transactions', ['record_id' => $baby, 'parent_record_id' => $first]);
     }
 
+    public function test_mother_coil_balance_can_move_to_baby_and_scrap_by_selected_coil(): void
+    {
+        $token = $this->token();
+        $line = ProductionLine::create(['name' => 'Scrap Line', 'code' => '1', 'is_active' => true]);
+        $motherProduct = MotherCoilProduct::create(['name' => 'Balance Mother', 'is_active' => true]);
+        $babyProduct = BabyCoilProduct::create(['name' => 'Balance Baby', 'is_active' => true]);
+        $raw = \App\Models\RawMaterial::create(['name' => 'Production Scrap', 'is_active' => true]);
+        $scrap = $raw->variants()->create(['name' => 'MC Breakdown', 'is_active' => true]);
+
+        $motherId = $this->withToken($token)->postJson('/api/v1/coil-identities/reserve', [
+            'production_line_id' => $line->id, 'coil_type' => 'mother',
+        ])->assertCreated()->json('data.record_id');
+
+        $this->withToken($token)->postJson('/api/v1/inventory', [
+            'transaction_date' => now()->toDateString(), 'reference_number' => 'BAL-MC-1',
+            'record_id' => $motherId, 'stock_category' => 'mother_coil', 'item_id' => $motherProduct->id,
+            'production_line_id' => $line->id, 'movement_type' => 'produced', 'source_module' => 'line_output',
+            'quantity' => 1000, 'unit' => 'kg',
+        ])->assertCreated();
+
+        $babyId = $this->withToken($token)->postJson('/api/v1/coil-identities/reserve', [
+            'production_line_id' => $line->id, 'coil_type' => 'baby', 'parent_record_id' => $motherId,
+        ])->assertCreated()->json('data.record_id');
+
+        $this->withToken($token)->postJson('/api/v1/inventory', [
+            'transaction_date' => now()->toDateString(), 'reference_number' => 'BAL-BC-1',
+            'record_id' => $babyId, 'parent_record_id' => $motherId,
+            'stock_category' => 'baby_product', 'item_id' => $babyProduct->id,
+            'production_line_id' => $line->id, 'movement_type' => 'produced', 'source_module' => 'baby_inward',
+            'quantity' => 800, 'unit' => 'kg',
+        ])->assertCreated();
+
+        $this->withToken($token)->postJson('/api/v1/inventory', [
+            'transaction_date' => now()->toDateString(), 'reference_number' => 'BAL-BC-1-MC',
+            'record_id' => $babyId.'-MC', 'parent_record_id' => $motherId,
+            'stock_category' => 'mother_coil', 'item_id' => $motherProduct->id,
+            'production_line_id' => $line->id, 'movement_type' => 'outward', 'source_module' => 'baby_inward_mother_consumption',
+            'quantity' => 800, 'unit' => 'kg',
+        ])->assertCreated();
+
+        $this->withToken($token)->getJson('/api/v1/inventory/available-mother-coils')
+            ->assertOk()->assertJsonPath('data.0.record_id', $motherId)
+            ->assertJsonPath('data.0.remaining_quantity', 200);
+
+        $this->withToken($token)->postJson('/api/v1/inventory', [
+            'transaction_date' => now()->toDateString(), 'reference_number' => 'BAL-SCRAP-1',
+            'record_id' => 'SCRAP-FROM-'.$motherId, 'parent_record_id' => $motherId,
+            'stock_category' => 'scrap', 'item_id' => $scrap->id,
+            'production_line_id' => $line->id, 'movement_type' => 'produced', 'source_module' => 'line_to_scrap_yard',
+            'quantity' => 200, 'unit' => 'kg',
+        ])->assertCreated();
+
+        $this->assertSame(0.0, \App\Services\StockService::currentStockForRecord('mother_coil', $motherId));
+        $this->assertDatabaseHas('inventory_transactions', [
+            'reference_number' => 'BAL-SCRAP-1-MC-SCRAP',
+            'parent_record_id' => $motherId,
+            'stock_category' => 'mother_coil',
+            'movement_type' => 'used',
+            'source_module' => 'line_to_scrap_yard_mother_consumption',
+            'quantity' => 200,
+        ]);
+
+        $this->withToken($token)->postJson('/api/v1/inventory', [
+            'transaction_date' => now()->toDateString(), 'reference_number' => 'BAL-SCRAP-OVER',
+            'record_id' => 'SCRAP-OVER-'.$motherId, 'parent_record_id' => $motherId,
+            'stock_category' => 'scrap', 'item_id' => $scrap->id,
+            'production_line_id' => $line->id, 'movement_type' => 'produced', 'source_module' => 'line_to_scrap_yard',
+            'quantity' => 1, 'unit' => 'kg',
+        ])->assertUnprocessable()->assertJsonValidationErrors('quantity');
+    }
+
     public function test_line_code_is_unique_and_locked_after_coil_id_reservation(): void
     {
         $user = User::factory()->create();
