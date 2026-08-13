@@ -87,11 +87,14 @@ function addParameter(parameter = {}) {
     const list = $('[data-parameter-list]'); if (!list) return;
     const index = parameterIndex++;
     const values = String(parameter.value || '').split(',').map((value) => value.trim()).filter(Boolean);
+    const inputType = parameter.input_type === 'manual' ? 'manual' : 'select';
     const row = document.createElement('div'); row.className = 'parameter-row multi-value-parameter';
-    row.innerHTML = `<div class="parameter-input-block"><label>Parameter name</label><input name="parameters[${index}][name]" placeholder="e.g. Thickness" value="${escapeHtml(parameter.name || '')}"></div><div class="parameter-value-block"><label>Allowed values</label><div class="parameter-value-chips" data-parameter-value-chips></div><div class="parameter-value-entry"><input type="text" data-parameter-value-entry placeholder="Type a value"><button type="button" class="parameter-add-value" data-parameter-add-value>＋ Add</button></div><input type="hidden" name="parameters[${index}][value]" data-parameter-values></div><div class="parameter-input-block parameter-unit-block"><label>Unit</label><input name="parameters[${index}][unit]" placeholder="e.g. mm" value="${escapeHtml(parameter.unit || '')}"></div><button type="button" class="icon-button danger parameter-remove" aria-label="Remove parameter">×</button>`;
+    row.innerHTML = `<div class="parameter-input-block"><label>Parameter name</label><input name="parameters[${index}][name]" placeholder="e.g. Thickness / MTR" value="${escapeHtml(parameter.name || '')}"></div><div class="parameter-input-block"><label>Input type</label><select name="parameters[${index}][input_type]" data-parameter-input-type><option value="select"${inputType === 'select' ? ' selected' : ''}>Choose from values</option><option value="manual"${inputType === 'manual' ? ' selected' : ''}>Manual entry in app</option></select></div><div class="parameter-value-block" data-parameter-value-block><label>Allowed values</label><div class="parameter-value-chips" data-parameter-value-chips></div><div class="parameter-value-entry"><input type="text" data-parameter-value-entry placeholder="Type a value"><button type="button" class="parameter-add-value" data-parameter-add-value>＋ Add</button></div><input type="hidden" name="parameters[${index}][value]" data-parameter-values></div><div class="parameter-input-block parameter-unit-block"><label>Unit</label><input name="parameters[${index}][unit]" placeholder="e.g. mm / mtr" value="${escapeHtml(parameter.unit || '')}"></div><button type="button" class="icon-button danger parameter-remove" aria-label="Remove parameter">×</button>`;
     const chips = $('[data-parameter-value-chips]', row);
     const hidden = $('[data-parameter-values]', row);
     const entry = $('[data-parameter-value-entry]', row);
+    const typeSelect = $('[data-parameter-input-type]', row);
+    const valueBlock = $('[data-parameter-value-block]', row);
     const renderValues = () => {
         hidden.value = values.join(', ');
         chips.innerHTML = values.length ? '' : '<span class="parameter-values-empty">No values added</span>';
@@ -102,7 +105,14 @@ function addParameter(parameter = {}) {
             chips.appendChild(chip);
         });
     };
+    const syncType = () => {
+        const manual = typeSelect.value === 'manual';
+        valueBlock.style.display = manual ? 'none' : '';
+        if (manual) hidden.value = '';
+        else renderValues();
+    };
     const addValues = () => {
+        if (typeSelect.value === 'manual') return;
         const incoming = entry.value.split(',').map((value) => value.trim()).filter(Boolean);
         incoming.forEach((value) => { if (!values.some((current) => current.toLowerCase() === value.toLowerCase())) values.push(value); });
         entry.value = ''; renderValues();
@@ -112,9 +122,10 @@ function addParameter(parameter = {}) {
         if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addValues(); }
     });
     entry.addEventListener('blur', () => { if (entry.value.trim()) addValues(); });
+    typeSelect.addEventListener('change', syncType);
     $('.parameter-remove', row).addEventListener('click', () => row.remove());
     row.flushParameterValue = addValues;
-    list.appendChild(row); renderValues();
+    list.appendChild(row); renderValues(); syncType();
 }
 $('[data-add-parameter]')?.addEventListener('click', () => addParameter());
 if ($('[data-parameter-list]') && !$('[data-parameter-list]').children.length) addParameter({name:'Thickness',value:'',unit:'mm'});
@@ -122,9 +133,21 @@ $('[data-product-form]')?.addEventListener('submit', () => {
     $$('.multi-value-parameter', $('[data-product-form]')).forEach((row) => row.flushParameterValue?.());
 });
 
+function syncManualGrossField(form = $('[data-product-form]')) {
+    const toggle = $('[data-manual-gross-toggle]', form);
+    const field = $('[data-manual-gross-label-field]', form);
+    if (!toggle || !field) return;
+    field.style.display = toggle.checked ? '' : 'none';
+    const input = $('input', field);
+    if (input && toggle.checked && !input.value.trim()) input.value = 'Packing Weight';
+}
+$('[data-manual-gross-toggle]')?.addEventListener('change', () => syncManualGrossField());
+syncManualGrossField();
+
 $$('[data-edit-product]').forEach((button) => button.addEventListener('click', () => {
     const form = $('[data-product-form]'); const record = JSON.parse(button.dataset.record);
     setEditMode(form, record, button.dataset.action, 'Edit Baby Coil Product');
+    syncManualGrossField(form);
     $('[data-parameter-list]').innerHTML = ''; (record.parameters || []).forEach(addParameter); if (!record.parameters?.length) addParameter(); openDrawer();
 }));
 

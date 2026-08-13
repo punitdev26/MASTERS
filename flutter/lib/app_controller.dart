@@ -669,6 +669,8 @@ class AppController extends ChangeNotifier {
     required WeightRecord? motherCoil,
     required String product,
     Map<String, String> productParameters = const {},
+    String manualGrossLabel = '',
+    double additionalGrossWeight = 0,
     required double gross,
     required double tare,
     required CustomLabel? labelFormat,
@@ -690,6 +692,20 @@ class AppController extends ChangeNotifier {
         'The Mother Coil production line is unavailable.',
       );
     }
+    final scaleNet = gross - tare;
+    final double additionalWeight = additionalGrossWeight < 0
+        ? 0.0
+        : additionalGrossWeight;
+    final double labelGross = additionalWeight > 0
+        ? scaleNet + additionalWeight
+        : gross;
+    final double labelTare = additionalWeight > 0 ? additionalWeight : tare;
+    final cleanManualGrossLabel = manualGrossLabel.trim().isEmpty
+        ? 'Packing Weight'
+        : manualGrossLabel.trim();
+    final parameterText = productParameters.entries
+        .map((entry) => '${entry.key}: ${entry.value}')
+        .join(' · ');
     final id = await _coilId(
       type: 'baby',
       line: line,
@@ -705,8 +721,8 @@ class AppController extends ChangeNotifier {
         ),
         motherCoil.variant.trim(),
       ].where((value) => value.isNotEmpty).join(' · '),
-      gross: gross,
-      tare: tare,
+      gross: labelGross,
+      tare: labelTare,
       print: true,
       labelFormat: labelFormat,
       motherCoilSource: motherCoil,
@@ -717,6 +733,16 @@ class AppController extends ChangeNotifier {
       labelDetails: {
         for (final entry in productParameters.entries)
           _labelDetailKey(entry.key): entry.value,
+        if (additionalWeight > 0) ...{
+          _labelDetailKey(cleanManualGrossLabel): _formatWeight(
+            additionalWeight,
+          ),
+          'manual_gross_weight': _formatWeight(additionalWeight),
+          'packing_weight': _formatWeight(additionalWeight),
+          'additional_weight': _formatWeight(additionalWeight),
+          'label_gross_weight': _formatWeight(labelGross),
+          'scale_net_weight': _formatWeight(scaleNet),
+        },
         for (final key in const [
           'product_parameters',
           'selected_parameters',
@@ -725,9 +751,7 @@ class AppController extends ChangeNotifier {
           'product_parameter',
           'baby_product_parameter',
         ])
-          key: productParameters.entries
-              .map((entry) => '${entry.key}: ${entry.value}')
-              .join(' · '),
+          key: parameterText,
       },
     );
   }
@@ -1194,6 +1218,9 @@ String _labelDetailKey(String value) => value
     .toLowerCase()
     .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
     .replaceAll(RegExp(r'^_+|_+$'), '');
+
+String _formatWeight(double value) =>
+    value.toStringAsFixed(value.truncateToDouble() == value ? 0 : 3);
 
 String _normalInventoryName(String value) => value
     .trim()

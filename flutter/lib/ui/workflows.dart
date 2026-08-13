@@ -1022,11 +1022,18 @@ class BabyInwardPage extends StatefulWidget {
 
 class _BabyInwardPageState extends State<BabyInwardPage> {
   String motherId = '', product = '', labelFormatId = '';
+  String lastBabyCoilId = '';
   final Map<String, String> parameterSelections = {};
+  final Map<String, TextEditingController> manualParameterControllers = {};
   final tare = TextEditingController();
+  final manualGross = TextEditingController();
   @override
   void dispose() {
     tare.dispose();
+    manualGross.dispose();
+    for (final controller in manualParameterControllers.values) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
@@ -1039,15 +1046,33 @@ class _BabyInwardPageState extends State<BabyInwardPage> {
         .firstOrNull;
     final parameters =
         selectedProduct?.parameters ?? const <ProductParameter>[];
-    for (final parameter in parameters) {
+    final selectParameters = parameters
+        .where((parameter) => !parameter.isManual)
+        .toList();
+    final manualParameters = parameters
+        .where((parameter) => parameter.isManual)
+        .toList();
+    for (final parameter in selectParameters) {
       final selectedValue = parameterSelections[parameter.name] ?? '';
       if (!parameter.values.contains(selectedValue)) {
         parameterSelections[parameter.name] = '';
       }
     }
     parameterSelections.removeWhere(
-      (name, _) => !parameters.any((parameter) => parameter.name == name),
+      (name, _) => !selectParameters.any((parameter) => parameter.name == name),
     );
+    for (final parameter in manualParameters) {
+      manualParameterControllers.putIfAbsent(
+        parameter.name,
+        () => TextEditingController(),
+      );
+    }
+    final staleManualControllers = manualParameterControllers.keys
+        .where((name) => !manualParameters.any((p) => p.name == name))
+        .toList();
+    for (final name in staleManualControllers) {
+      manualParameterControllers.remove(name)?.dispose();
+    }
     final motherCoils = widget.controller.selectableMotherCoils;
     final motherIds = motherCoils.map((record) => record.id).toList();
     motherId = _valid(motherId, motherIds);
@@ -1062,6 +1087,15 @@ class _BabyInwardPageState extends State<BabyInwardPage> {
     final selected = motherCoils
         .where((record) => record.id == motherId)
         .firstOrNull;
+    final grossLabel =
+        selectedProduct?.manualGrossLabel.trim().isNotEmpty == true
+        ? selectedProduct!.manualGrossLabel.trim()
+        : 'Packing Weight';
+    final scaleNet = widget.controller.liveWeight - _tare(tare);
+    final additionalWeight = selectedProduct?.manualGrossEnabled == true
+        ? _tare(manualGross)
+        : 0.0;
+    final labelGross = scaleNet + additionalWeight;
     return _WorkflowPage(
       eyebrow: 'BABY COIL PRODUCTION',
       title: 'Baby inward',
@@ -1081,16 +1115,32 @@ class _BabyInwardPageState extends State<BabyInwardPage> {
               onChanged: (v) => setState(() {
                 product = v;
                 parameterSelections.clear();
+                manualGross.clear();
+                lastBabyCoilId = '';
+                for (final controller in manualParameterControllers.values) {
+                  controller.dispose();
+                }
+                manualParameterControllers.clear();
               }),
             ),
-            if (parameters.isNotEmpty)
+            if (selectParameters.isNotEmpty)
               _ProductParameterList(
-                parameters: parameters,
+                parameters: selectParameters,
                 selections: parameterSelections,
                 onSelected: (name, value) =>
                     setState(() => parameterSelections[name] = value),
               ),
-            _SelectField(
+            for (final parameter in manualParameters)
+              TextField(
+                controller: manualParameterControllers[parameter.name],
+                decoration: InputDecoration(
+                  labelText:
+                      '${parameter.name}${parameter.unit.isNotEmpty ? ' (${parameter.unit})' : ''} *',
+                  hintText: 'Enter ${parameter.name}',
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+            _SearchableSelectField(
               label: 'Available Mother Coil ID',
               value: motherId,
               options: motherIds,
@@ -1104,13 +1154,26 @@ class _BabyInwardPageState extends State<BabyInwardPage> {
           ],
         ),
         WeightPanel(controller: widget.controller, tare: tare),
+        if (selectedProduct?.manualGrossEnabled == true ||
+            manualParameters.isNotEmpty ||
+            lastBabyCoilId.isNotEmpty)
+          _BabyInwardSummaryCard(
+            selectedMotherCoilId: motherId,
+            generatedBabyCoilId: lastBabyCoilId,
+            scaleNet: scaleNet,
+            manualGrossLabel: grossLabel,
+            additionalWeight: additionalWeight,
+            labelGross: labelGross,
+            showManualGross: selectedProduct?.manualGrossEnabled == true,
+            manualGrossController: manualGross,
+          ),
         _SaveBar(
           label: 'Save and print baby inward',
           saving:
               widget.controller.saving || widget.controller.transactionUpdating,
           enabled: true,
-          onSave: () => _save(context, () {
-            final missing = parameters
+          onSave: () => _save(context, () async {
+            final missing = selectParameters
                 .where(
                   (parameter) =>
                       (parameterSelections[parameter.name] ?? '').isEmpty,
@@ -1119,17 +1182,39 @@ class _BabyInwardPageState extends State<BabyInwardPage> {
             if (missing != null) {
               throw ApiException('Select ${missing.name}.');
             }
-            return widget.controller.saveBabyInward(
+            final manualValues = <String, String>{};
+            for (final parameter in manualParameters) {
+              final value =
+                  manualParameterControllers[parameter.name]?.text.trim() ?? '';
+              if (value.isEmpty) {
+                throw ApiException('Enter ${parameter.name}.');
+              }
+              manualValues[parameter.name] = parameter.unit.isEmpty
+                  ? value
+                  : '$value ${parameter.unit}';
+            }
+            if (selectedProduct?.manualGrossEnabled == true &&
+                manualGross.text.trim().isEmpty) {
+              throw ApiException('Enter $grossLabel.');
+            }
+            final record = await widget.controller.saveBabyInward(
               motherCoil: selected,
               product: product,
               productParameters: {
-                for (final parameter in parameters)
+                for (final parameter in selectParameters)
                   parameter.name: parameterSelections[parameter.name]!,
+                ...manualValues,
               },
+              manualGrossLabel: grossLabel,
+              additionalGrossWeight: selectedProduct?.manualGrossEnabled == true
+                  ? _tare(manualGross)
+                  : 0,
               gross: widget.controller.liveWeight,
               tare: _tare(tare),
               labelFormat: labelFormat,
             );
+            if (mounted) setState(() => lastBabyCoilId = record.id);
+            return record;
           }),
         ),
         RecordTable(
@@ -2220,6 +2305,175 @@ class _ProductParameterList extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+class _BabyInwardSummaryCard extends StatelessWidget {
+  const _BabyInwardSummaryCard({
+    required this.selectedMotherCoilId,
+    required this.generatedBabyCoilId,
+    required this.scaleNet,
+    required this.manualGrossLabel,
+    required this.additionalWeight,
+    required this.labelGross,
+    required this.showManualGross,
+    required this.manualGrossController,
+  });
+
+  final String selectedMotherCoilId;
+  final String generatedBabyCoilId;
+  final double scaleNet;
+  final String manualGrossLabel;
+  final double additionalWeight;
+  final double labelGross;
+  final bool showManualGross;
+  final TextEditingController manualGrossController;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: manualGrossController,
+    builder: (context, _) => Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _SectionTitle(
+              eyebrow: 'BABY COIL TRACEABILITY',
+              title: 'Generated ID and label weight',
+            ),
+            const SizedBox(height: 12),
+            if (showManualGross) ...[
+              TextField(
+                controller: manualGrossController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: '$manualGrossLabel *',
+                  helperText:
+                      'Used for label gross only. Mother Coil deduction uses scale net.',
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                _InfoPill(
+                  label: 'Selected MC',
+                  value: selectedMotherCoilId.isEmpty
+                      ? 'Select Mother Coil'
+                      : selectedMotherCoilId,
+                ),
+                _InfoPill(
+                  label: 'Generated BC ID',
+                  value: generatedBabyCoilId.isEmpty
+                      ? 'After save'
+                      : generatedBabyCoilId,
+                ),
+                _InfoPill(
+                  label: 'MC deduction',
+                  value: '${_weight(scaleNet)} kg',
+                ),
+                if (showManualGross)
+                  _InfoPill(
+                    label: manualGrossLabel,
+                    value: '${_weight(additionalWeight)} kg',
+                  ),
+                if (showManualGross)
+                  _InfoPill(
+                    label: 'Label gross',
+                    value: '${_weight(labelGross)} kg',
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _InfoPill extends StatelessWidget {
+  const _InfoPill({required this.label, required this.value});
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+    decoration: BoxDecoration(
+      color: const Color(0xFFF0F7F2),
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: const Color(0xFFCDE3D5)),
+    ),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label.toUpperCase(),
+          style: const TextStyle(
+            color: green,
+            fontSize: 10,
+            letterSpacing: .7,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(value, style: const TextStyle(fontWeight: FontWeight.w800)),
+      ],
+    ),
+  );
+}
+
+class _SearchableSelectField extends StatelessWidget {
+  const _SearchableSelectField({
+    required this.label,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+  });
+
+  final String label, value;
+  final List<String> options;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final uniqueOptions = options.toSet().toList();
+    return Autocomplete<String>(
+      key: ValueKey('$label-$value-${uniqueOptions.length}'),
+      initialValue: TextEditingValue(text: value),
+      optionsBuilder: (text) {
+        final query = text.text.trim().toLowerCase();
+        if (query.isEmpty) return uniqueOptions.take(25);
+        return uniqueOptions
+            .where((option) => option.toLowerCase().contains(query))
+            .take(25);
+      },
+      onSelected: onChanged,
+      fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) =>
+          TextField(
+            controller: controller,
+            focusNode: focusNode,
+            decoration: InputDecoration(
+              labelText: label,
+              hintText: uniqueOptions.isEmpty
+                  ? 'No Mother Coil stock available'
+                  : 'Search or scan Mother Coil ID',
+              suffixIcon: const Icon(Icons.search_rounded),
+            ),
+            onChanged: (text) {
+              if (uniqueOptions.contains(text)) onChanged(text);
+            },
+            onSubmitted: (text) {
+              if (uniqueOptions.contains(text)) onChanged(text);
+            },
+          ),
     );
   }
 }

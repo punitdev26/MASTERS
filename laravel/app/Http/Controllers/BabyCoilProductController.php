@@ -21,7 +21,7 @@ class BabyCoilProductController extends Controller
     {
         $data = $this->validated($request);
         $product = DB::transaction(function () use ($data, $request) {
-            $product = BabyCoilProduct::create(['name' => $data['name'], 'is_active' => $request->boolean('is_active', true)]);
+            $product = BabyCoilProduct::create($this->productPayload($data, $request));
             $this->syncParameters($product, $data['parameters'] ?? []);
             return $product;
         });
@@ -34,7 +34,7 @@ class BabyCoilProductController extends Controller
     {
         $data = $this->validated($request, $babyProduct->id);
         DB::transaction(function () use ($data, $request, $babyProduct) {
-            $babyProduct->update(['name' => $data['name'], 'is_active' => $request->boolean('is_active')]);
+            $babyProduct->update($this->productPayload($data, $request));
             $babyProduct->parameters()->delete();
             $this->syncParameters($babyProduct, $data['parameters'] ?? []);
         });
@@ -58,18 +58,41 @@ class BabyCoilProductController extends Controller
     {
         return $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:100', Rule::unique('baby_coil_products')->ignore($id)],
+            'manual_gross_enabled' => ['sometimes', 'boolean'],
+            'manual_gross_label' => ['nullable', 'string', 'max:80'],
             'parameters' => ['nullable', 'array'],
-            'parameters.*.name' => ['required_with:parameters.*.value', 'string', 'max:80', 'distinct'],
-            'parameters.*.value' => ['required_with:parameters.*.name', 'string', 'max:100'],
+            'parameters.*.name' => ['required_with:parameters.*.value,parameters.*.input_type', 'string', 'max:80', 'distinct'],
+            'parameters.*.input_type' => ['nullable', Rule::in(['select', 'manual'])],
+            'parameters.*.value' => ['nullable', 'string', 'max:100'],
             'parameters.*.unit' => ['nullable', 'string', 'max:30'],
         ]);
+    }
+
+    private function productPayload(array $data, Request $request): array
+    {
+        $manualGross = $request->boolean('manual_gross_enabled');
+
+        return [
+            'name' => $data['name'],
+            'is_active' => $request->boolean('is_active', true),
+            'manual_gross_enabled' => $manualGross,
+            'manual_gross_label' => $manualGross ? ($data['manual_gross_label'] ?: 'Packing Weight') : null,
+        ];
     }
 
     private function syncParameters(BabyCoilProduct $product, array $parameters): void
     {
         foreach ($parameters as $parameter) {
-            if (! empty($parameter['name']) && ! empty($parameter['value'])) {
-                $product->parameters()->create($parameter);
+            $name = trim((string) ($parameter['name'] ?? ''));
+            $type = ($parameter['input_type'] ?? 'select') === 'manual' ? 'manual' : 'select';
+            $value = trim((string) ($parameter['value'] ?? ''));
+            if ($name !== '' && ($type === 'manual' || $value !== '')) {
+                $product->parameters()->create([
+                    'name' => $name,
+                    'input_type' => $type,
+                    'value' => $type === 'manual' ? '' : $value,
+                    'unit' => $parameter['unit'] ?? null,
+                ]);
             }
         }
     }

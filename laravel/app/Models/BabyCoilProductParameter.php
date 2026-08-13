@@ -6,5 +6,5 @@ use Illuminate\Database\Eloquent\Model;
 
 class BabyCoilProductParameter extends Model
 {
-    protected $fillable = ['name', 'value', 'unit'];
+    protected $fillable = ['name', 'input_type', 'value', 'unit'];
 }

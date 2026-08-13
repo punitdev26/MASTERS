@@ -12,6 +12,7 @@ class _InventoryCall {
     required this.movement,
     required this.sourceModule,
     required this.transactionId,
+    required this.quantity,
   });
 
   final String category;
@@ -19,6 +20,7 @@ class _InventoryCall {
   final String movement;
   final String? sourceModule;
   final String? transactionId;
+  final double? quantity;
 }
 
 class _FakeApi extends ApiService {
@@ -83,6 +85,7 @@ class _FakeApi extends ApiService {
         movement: movementType,
         sourceModule: sourceModule,
         transactionId: transactionId,
+        quantity: quantity,
       ),
     );
   }
@@ -450,6 +453,78 @@ void main() {
         throwsA(isA<ApiException>()),
       );
       expect(api.inventoryCalls, isEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      controller.dispose();
+    },
+  );
+
+  test(
+    'baby inward manual gross prints label gross but deducts mother coil by scale net only',
+    () async {
+      final api = _FakeApi();
+      final hardware = _FakeHardware();
+      final controller = AppController(
+        api: api,
+        database: _FakeDatabase(),
+        hardware: hardware,
+      );
+      controller.session = const StaffSession(
+        token: 'live-token',
+        user: {'name': 'Operator'},
+      );
+      controller.masterData = const MasterData(
+        productionLines: [ApiItem(id: 2, name: 'Line 01', code: 'PL01')],
+        itemsByCategory: {
+          'mother_coil': [ApiItem(id: 8, name: 'Standard Mother')],
+          'baby_product': [ApiItem(id: 9, name: 'Baby Coil 250 mm')],
+        },
+      );
+      final motherCoil = WeightRecord(
+        id: '1260812045',
+        receipt: 'MI-MC',
+        invoice: 'Standard Mother',
+        material: 'Standard Mother',
+        variant: 'Line 01',
+        gross: 1000,
+        tare: 0,
+        net: 1000,
+        type: 'Line Output',
+        productionLineId: 2,
+      );
+      controller.webRecords = [motherCoil];
+      controller.testMode = true;
+      controller.setTestWeight(800);
+
+      final baby = await controller.saveBabyInward(
+        motherCoil: motherCoil,
+        product: 'Baby Coil 250 mm',
+        productParameters: const {'MTR': '125 mtr'},
+        manualGrossLabel: 'Packing Weight',
+        additionalGrossWeight: 1.2,
+        gross: controller.liveWeight,
+        tare: 0,
+        labelFormat: const CustomLabel(
+          id: 'label-1',
+          name: 'Baby Label',
+          fields: [],
+        ),
+      );
+
+      expect(baby.net, 800);
+      expect(baby.gross, 801.2);
+      expect(baby.tare, 1.2);
+      expect(
+        api.inventoryCalls.where((call) => call.category == 'mother_coil'),
+        hasLength(1),
+      );
+      final motherDebit = api.inventoryCalls.singleWhere(
+        (call) => call.category == 'mother_coil',
+      );
+      expect(motherDebit.movement, 'outward');
+      expect(motherDebit.quantity, 800);
+      expect(controller.lastLabelPreview?['packing_weight'], '1.200');
+      expect(controller.lastLabelPreview?['label_gross_weight'], '801.200');
+      expect(controller.lastLabelPreview?['mtr'], '125 mtr');
       await Future<void>.delayed(const Duration(milliseconds: 20));
       controller.dispose();
     },

@@ -10,6 +10,8 @@ class ApiItem {
     this.motherCoilIds = const [],
     this.parameterValues = const [],
     this.parameters = const [],
+    this.manualGrossEnabled = false,
+    this.manualGrossLabel = '',
   });
 
   final int id;
@@ -20,6 +22,8 @@ class ApiItem {
   final List<int> motherCoilIds;
   final List<String> parameterValues;
   final List<ProductParameter> parameters;
+  final bool manualGrossEnabled;
+  final String manualGrossLabel;
 
   factory ApiItem.fromJson(Map<String, dynamic> json) => ApiItem(
     id: int.tryParse('${json['id'] ?? 0}') ?? 0,
@@ -41,14 +45,29 @@ class ApiItem {
     ),
     parameterValues: _parameterLabels(json['parameters']),
     parameters: _parameters(json['parameters']),
+    manualGrossEnabled: _bool(
+      json['manual_gross_enabled'] ?? json['manualGrossEnabled'],
+    ),
+    manualGrossLabel:
+        '${json['manual_gross_label'] ?? json['manualGrossLabel'] ?? ''}'
+            .trim(),
   );
 }
 
 class ProductParameter {
-  const ProductParameter({required this.name, required this.values});
+  const ProductParameter({
+    required this.name,
+    required this.values,
+    this.inputType = 'select',
+    this.unit = '',
+  });
 
   final String name;
   final List<String> values;
+  final String inputType;
+  final String unit;
+
+  bool get isManual => inputType == 'manual';
 }
 
 class CustomLabelField {
@@ -925,6 +944,7 @@ List<int> _ids(dynamic value) {
 
 List<String> _parameterLabels(dynamic value) {
   return _parameters(value)
+      .where((parameter) => !parameter.isManual)
       .expand(
         (parameter) =>
             parameter.values.map((value) => '${parameter.name}: $value'),
@@ -951,6 +971,13 @@ List<ProductParameter> _parameters(dynamic value) {
         parameter['parameter_value'] ??
         parameter['values'] ??
         '';
+    final inputType =
+        '${parameter['input_type'] ?? parameter['inputType'] ?? parameter['type'] ?? 'select'}'
+                .toLowerCase()
+                .trim() ==
+            'manual'
+        ? 'manual'
+        : 'select';
     final values = rawValue is List
         ? rawValue
         : rawValue is String
@@ -969,14 +996,25 @@ List<ProductParameter> _parameters(dynamic value) {
       ].where((part) => part.isNotEmpty).join(' ');
       if (valueWithUnit.isNotEmpty) options.add(valueWithUnit);
     }
-    if (name.isNotEmpty && options.isNotEmpty) {
+    if (name.isNotEmpty && (inputType == 'manual' || options.isNotEmpty)) {
       parameters.add(
-        ProductParameter(name: name, values: options.toSet().toList()),
+        ProductParameter(
+          name: name,
+          values: options.toSet().toList(),
+          inputType: inputType,
+          unit: unit,
+        ),
       );
     }
   }
   return parameters;
 }
+
+bool _bool(dynamic value) =>
+    value == true ||
+    value == 1 ||
+    '${value ?? ''}'.trim().toLowerCase() == '1' ||
+    '${value ?? ''}'.trim().toLowerCase() == 'true';
 
 double _number(dynamic value) => double.tryParse('${value ?? 0}') ?? 0;
 String? _nullable(dynamic value) {
