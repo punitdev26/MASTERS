@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\InventoryTransaction;
 use App\Models\ProductionLine;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -17,18 +18,19 @@ class CoilIdentityService
 
         return DB::transaction(function () use ($line, $type, $parentRecordId, $user) {
             if ($type === 'baby') {
-                $parentReservation = DB::table('coil_identity_reservations')
+                $parentExists = InventoryTransaction::query()
                     ->where('record_id', $parentRecordId)
-                    ->where('coil_type', 'mother')
-                    ->lockForUpdate()
-                    ->first();
-                if (! $parentReservation) {
+                    ->where('stock_category', 'mother_coil')
+                    ->whereIn('movement_type', ['inward', 'produced'])
+                    ->exists();
+                if (! $parentExists) {
                     throw ValidationException::withMessages([
-                        'parent_record_id' => 'The selected Mother Coil uses a legacy ID and cannot generate the new short Baby Coil ID.',
+                        'parent_record_id' => 'Select a valid Mother Coil ID before generating the Baby Coil ID.',
                     ]);
                 }
             }
 
+            $date = now()->format('ymd');
             DB::table('coil_id_sequences')->insertOrIgnore([
                 'production_line_id' => $line->id,
                 'coil_type' => $type,
@@ -48,9 +50,10 @@ class CoilIdentityService
                 'updated_at' => now(),
             ]);
 
-            $date = now()->format('ymd');
-            $typeCode = $type === 'mother' ? 'MC' : 'BC';
-            $recordId = "{$line->code}{$typeCode}{$date}{$serial}";
+            $serialText = $type === 'mother' ? str_pad((string) $serial, 3, '0', STR_PAD_LEFT) : (string) $serial;
+            $recordId = $type === 'mother'
+                ? "{$line->code}{$date}{$serialText}"
+                : "{$parentRecordId}B{$serialText}";
 
             DB::table('coil_identity_reservations')->insert([
                 'record_id' => $recordId,

@@ -177,6 +177,9 @@ class InventoryController extends Controller
                     'remarks' => 'Opening stock import',
                     'created_by' => $request->user()->id,
                 ]);
+                if ($data['category'] === 'mother_coil') {
+                    $this->syncImportedMotherCoilSequence($coilNo, (int) $data['production_line_id']);
+                }
                 $first ??= $transaction;
                 $count++;
             }
@@ -285,5 +288,29 @@ class InventoryController extends Controller
             ->map(fn ($label, $key) => ($row[$key] ?? '') !== '' ? $label.': '.$row[$key] : null)
             ->filter()
             ->join(' | ');
+    }
+
+    private function syncImportedMotherCoilSequence(string $coilNo, int $lineId): void
+    {
+        $line = ProductionLine::find($lineId);
+        if (! $line?->code) {
+            return;
+        }
+        $pattern = '/^'.preg_quote($line->code, '/').'(\d{6})(\d{3,})$/';
+        if (! preg_match($pattern, $coilNo, $match)) {
+            return;
+        }
+        $serial = (int) $match[2];
+        if ($serial <= 0) {
+            return;
+        }
+
+        $keys = ['production_line_id' => $lineId, 'coil_type' => 'mother'];
+        $current = (int) (DB::table('coil_id_sequences')->where($keys)->value('last_serial') ?? 0);
+        DB::table('coil_id_sequences')->updateOrInsert($keys, [
+            'last_serial' => max($current, $serial),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
     }
 }

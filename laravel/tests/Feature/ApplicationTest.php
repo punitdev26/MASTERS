@@ -96,7 +96,7 @@ class ApplicationTest extends TestCase
         $this->assertStringContainsString('Alloy,Size,OD,WT', $template);
 
         $path = tempnam(sys_get_temp_dir(), 'opening-stock');
-        file_put_contents($path, "Coil No,Alloy,Size,OD,WT\n1260812043,8011,250 MM,1200,1000\n");
+        file_put_contents($path, "Coil No,Alloy,Size,OD,WT\n1260812045,8011,250 MM,1200,1000\n");
         $file = new UploadedFile($path, 'opening-stock.csv', 'text/csv', null, true);
 
         $this->actingAs($user)->post('/inventory/import-opening-stock', [
@@ -107,11 +107,15 @@ class ApplicationTest extends TestCase
         ])->assertRedirect('/inventory')->assertSessionHas('success');
 
         $this->assertDatabaseHas('inventory_transactions', [
-            'record_id' => '1260812043',
+            'record_id' => '1260812045',
             'stock_category' => 'mother_coil',
             'quantity' => 1000,
             'source_module' => 'admin_inventory',
         ]);
+        $next = app(\App\Services\CoilIdentityService::class)->reserve($line, 'mother', null, $user);
+        $this->assertSame(now()->format('ymd'), $next['date']);
+        $this->assertSame(46, $next['serial_number']);
+        $this->assertSame('1260813046', $next['record_id']);
 
         $this->actingAs($user)->delete('/inventory/clear', [
             'confirmation' => 'CLEAR INVENTORY',

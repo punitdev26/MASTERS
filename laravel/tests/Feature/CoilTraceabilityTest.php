@@ -18,7 +18,7 @@ class CoilTraceabilityTest extends TestCase
     public function test_server_generates_sequential_mother_and_parent_linked_baby_coil_ids(): void
     {
         $token = $this->token();
-        $line = ProductionLine::create(['name' => 'Trace Line', 'code' => 'PL07', 'is_active' => true]);
+        $line = ProductionLine::create(['name' => 'Trace Line', 'code' => '1', 'is_active' => true]);
         $motherProduct = MotherCoilProduct::create(['name' => 'Trace Mother', 'is_active' => true]);
         $babyProduct = BabyCoilProduct::create(['name' => 'Trace Baby', 'is_active' => true]);
 
@@ -29,8 +29,8 @@ class CoilTraceabilityTest extends TestCase
             'production_line_id' => $line->id, 'coil_type' => 'mother',
         ])->assertCreated()->json('data.record_id');
 
-        $this->assertMatchesRegularExpression('/^PL07MC\d{6}1$/', $first);
-        $this->assertMatchesRegularExpression('/^PL07MC\d{6}2$/', $second);
+        $this->assertMatchesRegularExpression('/^1\d{6}001$/', $first);
+        $this->assertMatchesRegularExpression('/^1\d{6}002$/', $second);
 
         $this->withToken($token)->postJson('/api/v1/inventory', [
             'transaction_date' => now()->toDateString(), 'reference_number' => 'TRACE-MC-1',
@@ -42,7 +42,7 @@ class CoilTraceabilityTest extends TestCase
         $baby = $this->withToken($token)->postJson('/api/v1/coil-identities/reserve', [
             'production_line_id' => $line->id, 'coil_type' => 'baby', 'parent_record_id' => $first,
         ])->assertCreated()->json('data.record_id');
-        $this->assertMatchesRegularExpression('/^PL07BC\d{6}1$/', $baby);
+        $this->assertSame($first.'B1', $baby);
 
         $this->withToken($token)->postJson('/api/v1/inventory', [
             'transaction_date' => now()->toDateString(), 'reference_number' => 'TRACE-BC-1',
