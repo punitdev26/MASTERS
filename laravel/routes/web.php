@@ -13,6 +13,16 @@ use App\Http\Controllers\RawMaterialController;
 use App\Http\Controllers\WeighbridgeReportController;
 use Illuminate\Support\Facades\Route;
 
+Route::get('/downloads/master-india-latest.apk', function () {
+    $apk = public_path('downloads/master-india-latest.apk');
+    abort_unless(is_file($apk), 404);
+
+    return response()->download($apk, 'Master-India-Latest.apk', [
+        'Content-Type' => 'application/vnd.android.package-archive',
+        'Cache-Control' => 'no-store, max-age=0',
+    ]);
+})->name('downloads.latest-apk');
+
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:6,1')->name('login.submit');
 
