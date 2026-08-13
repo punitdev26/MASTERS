@@ -44,6 +44,7 @@ class AppController extends ChangeNotifier {
   MasterData masterData = const MasterData();
   List<WeightRecord> records = const [];
   List<WeightRecord> webRecords = const [];
+  List<WeightRecord> liveMotherCoils = const [];
   List<CustomLabel> customLabels = const [];
   List<InventoryTransaction> inventoryTransactions = const [];
   List<WeighbridgeEntry> weighbridgeEntries = const [];
@@ -109,6 +110,7 @@ class AppController extends ChangeNotifier {
     masterData = const MasterData();
     records = const [];
     webRecords = const [];
+    liveMotherCoils = const [];
     customLabels = const [];
     inventoryTransactions = const [];
     weighbridgeEntries = const [];
@@ -170,6 +172,7 @@ class AppController extends ChangeNotifier {
       try {
         availableMotherCoils = await api.loadAvailableMotherCoils(token);
       } catch (_) {}
+      liveMotherCoils = availableMotherCoils;
       final privateIds = private.map((item) => item.id).toSet();
       webRecords = [
         ...availableMotherCoils.where((item) => !privateIds.contains(item.id)),
@@ -182,6 +185,7 @@ class AppController extends ChangeNotifier {
       ];
       online = true;
     } catch (_) {
+      liveMotherCoils = const [];
       records = local;
       online = false;
     }
@@ -572,6 +576,25 @@ class AppController extends ChangeNotifier {
       })
       .values
       .toList();
+
+  List<WeightRecord> get selectableMotherCoils {
+    final source = liveMotherCoils.isNotEmpty
+        ? liveMotherCoils
+        : availableMotherCoils;
+    return source
+        .where(
+          (record) =>
+              record.type == 'Line Output' &&
+              !record.isTest &&
+              motherCoilRemaining(record) > 0,
+        )
+        .fold(<String, WeightRecord>{}, (rows, record) {
+          rows[record.id] = record;
+          return rows;
+        })
+        .values
+        .toList();
+  }
 
   double motherCoilRemaining(WeightRecord source) {
     final code = source.id.trim().toLowerCase();

@@ -6,7 +6,7 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="login-page">
-    <a class="login-apk-button" href="{{ route('downloads.latest-apk') }}" download>
+    <a class="login-apk-button" href="{{ route('downloads.latest-apk', ['v' => @filemtime(public_path('downloads/master-india-latest.apk')) ?: time()]) }}" download>
         <span>↓</span> Latest APK
     </a>
     <div class="login-grid">

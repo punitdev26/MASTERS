@@ -543,7 +543,7 @@ class _ScrapPageState extends State<ScrapPage> {
     final selectedLine = data.productionLines
         .where((item) => item.name == line)
         .firstOrNull;
-    final motherCoils = widget.controller.availableMotherCoils
+    final motherCoils = widget.controller.selectableMotherCoils
         .where(
           (record) =>
               mode == 'Production line to scrap' &&
@@ -1048,7 +1048,7 @@ class _BabyInwardPageState extends State<BabyInwardPage> {
     parameterSelections.removeWhere(
       (name, _) => !parameters.any((parameter) => parameter.name == name),
     );
-    final motherCoils = widget.controller.availableMotherCoils;
+    final motherCoils = widget.controller.selectableMotherCoils;
     final motherIds = motherCoils.map((record) => record.id).toList();
     motherId = _valid(motherId, motherIds);
     final labelFormats = widget.controller.customLabels;
