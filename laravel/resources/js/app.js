@@ -87,11 +87,14 @@ function addParameter(parameter = {}) {
     const list = $('[data-parameter-list]'); if (!list) return;
     const index = parameterIndex++;
     const values = String(parameter.value || '').split(',').map((value) => value.trim()).filter(Boolean);
+    const inputType = parameter.input_type === 'manual' ? 'manual' : 'select';
     const row = document.createElement('div'); row.className = 'parameter-row multi-value-parameter';
-    row.innerHTML = `<div class="parameter-input-block"><label>Parameter name</label><input name="parameters[${index}][name]" placeholder="e.g. Thickness" value="${escapeHtml(parameter.name || '')}"></div><div class="parameter-value-block"><label>Allowed values</label><div class="parameter-value-chips" data-parameter-value-chips></div><div class="parameter-value-entry"><input type="text" data-parameter-value-entry placeholder="Type a value"><button type="button" class="parameter-add-value" data-parameter-add-value>＋ Add</button></div><input type="hidden" name="parameters[${index}][value]" data-parameter-values></div><div class="parameter-input-block parameter-unit-block"><label>Unit</label><input name="parameters[${index}][unit]" placeholder="e.g. mm" value="${escapeHtml(parameter.unit || '')}"></div><button type="button" class="icon-button danger parameter-remove" aria-label="Remove parameter">×</button>`;
+    row.innerHTML = `<div class="parameter-input-block"><label>Parameter name</label><input name="parameters[${index}][name]" placeholder="e.g. Thickness / MTR" value="${escapeHtml(parameter.name || '')}"></div><div class="parameter-input-block"><label>Input type</label><select name="parameters[${index}][input_type]" data-parameter-input-type><option value="select"${inputType === 'select' ? ' selected' : ''}>Choose from values</option><option value="manual"${inputType === 'manual' ? ' selected' : ''}>Manual entry in app</option></select></div><div class="parameter-value-block" data-parameter-value-block><label>Allowed values</label><div class="parameter-value-chips" data-parameter-value-chips></div><div class="parameter-value-entry"><input type="text" data-parameter-value-entry placeholder="Type a value"><button type="button" class="parameter-add-value" data-parameter-add-value>＋ Add</button></div><input type="hidden" name="parameters[${index}][value]" data-parameter-values></div><div class="parameter-input-block parameter-unit-block"><label>Unit</label><input name="parameters[${index}][unit]" placeholder="e.g. mm / mtr" value="${escapeHtml(parameter.unit || '')}"></div><button type="button" class="icon-button danger parameter-remove" aria-label="Remove parameter">×</button>`;
     const chips = $('[data-parameter-value-chips]', row);
     const hidden = $('[data-parameter-values]', row);
     const entry = $('[data-parameter-value-entry]', row);
+    const typeSelect = $('[data-parameter-input-type]', row);
+    const valueBlock = $('[data-parameter-value-block]', row);
     const renderValues = () => {
         hidden.value = values.join(', ');
         chips.innerHTML = values.length ? '' : '<span class="parameter-values-empty">No values added</span>';
@@ -102,7 +105,14 @@ function addParameter(parameter = {}) {
             chips.appendChild(chip);
         });
     };
+    const syncType = () => {
+        const manual = typeSelect.value === 'manual';
+        valueBlock.style.display = manual ? 'none' : '';
+        if (manual) hidden.value = '';
+        else renderValues();
+    };
     const addValues = () => {
+        if (typeSelect.value === 'manual') return;
         const incoming = entry.value.split(',').map((value) => value.trim()).filter(Boolean);
         incoming.forEach((value) => { if (!values.some((current) => current.toLowerCase() === value.toLowerCase())) values.push(value); });
         entry.value = ''; renderValues();
@@ -112,9 +122,10 @@ function addParameter(parameter = {}) {
         if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addValues(); }
     });
     entry.addEventListener('blur', () => { if (entry.value.trim()) addValues(); });
+    typeSelect.addEventListener('change', syncType);
     $('.parameter-remove', row).addEventListener('click', () => row.remove());
     row.flushParameterValue = addValues;
-    list.appendChild(row); renderValues();
+    list.appendChild(row); renderValues(); syncType();
 }
 $('[data-add-parameter]')?.addEventListener('click', () => addParameter());
 if ($('[data-parameter-list]') && !$('[data-parameter-list]').children.length) addParameter({name:'Thickness',value:'',unit:'mm'});
@@ -122,9 +133,21 @@ $('[data-product-form]')?.addEventListener('submit', () => {
     $$('.multi-value-parameter', $('[data-product-form]')).forEach((row) => row.flushParameterValue?.());
 });
 
+function syncManualGrossField(form = $('[data-product-form]')) {
+    const toggle = $('[data-manual-gross-toggle]', form);
+    const field = $('[data-manual-gross-label-field]', form);
+    if (!toggle || !field) return;
+    field.style.display = toggle.checked ? '' : 'none';
+    const input = $('input', field);
+    if (input && toggle.checked && !input.value.trim()) input.value = 'Packing Weight';
+}
+$('[data-manual-gross-toggle]')?.addEventListener('change', () => syncManualGrossField());
+syncManualGrossField();
+
 $$('[data-edit-product]').forEach((button) => button.addEventListener('click', () => {
     const form = $('[data-product-form]'); const record = JSON.parse(button.dataset.record);
     setEditMode(form, record, button.dataset.action, 'Edit Baby Coil Product');
+    syncManualGrossField(form);
     $('[data-parameter-list]').innerHTML = ''; (record.parameters || []).forEach(addParameter); if (!record.parameters?.length) addParameter(); openDrawer();
 }));
 
@@ -145,6 +168,7 @@ $$('[data-edit-material]').forEach((button) => button.addEventListener('click', 
 $$('[data-edit-line]').forEach((button) => button.addEventListener('click', () => {
     const form = $('[data-line-form]'); const record = JSON.parse(button.dataset.record);
     setEditMode(form, record, button.dataset.action, 'Edit production line');
+    const code = form.querySelector('input[name="code"]'); if (code) code.value = record.code || '';
     $$('input[name="mother_coil_products[]"]', form).forEach((input) => input.checked = record.mother_coil_products.map(Number).includes(Number(input.value)));
     $$('input[name="dross_types[]"]', form).forEach((input) => input.checked = record.dross_types.map(Number).includes(Number(input.value)));
     openDrawer();
@@ -152,10 +176,23 @@ $$('[data-edit-line]').forEach((button) => button.addEventListener('click', () =
 
 const stockItemsNode = $('#stock-items-json');
 if (stockItemsNode) {
-    const items = JSON.parse(stockItemsNode.textContent); const category = $('[data-stock-category]'); const target = $('[data-stock-item]');
-    const populate = () => { const rows = items[category.value] || []; target.innerHTML = '<option value="">Select item / type</option>' + rows.map((row) => `<option value="${row.id}">${escapeHtml(row.name)}</option>`).join(''); };
-    category.addEventListener('change', populate); if (category.value) populate();
+    const items = JSON.parse(stockItemsNode.textContent);
+    $$('[data-stock-form]').forEach((form) => {
+        const category = $('[data-stock-category]', form);
+        const target = $('[data-stock-item]', form);
+        if (!category || !target) return;
+        const populate = () => {
+            const rows = items[category.value] || [];
+            target.innerHTML = '<option value="">Select item / type</option>' + rows.map((row) => `<option value="${row.id}">${escapeHtml(row.name)}</option>`).join('');
+        };
+        category.addEventListener('change', populate);
+        populate();
+    });
 }
+
+$('[data-danger-clear-form]')?.addEventListener('submit', (event) => {
+    if (!confirm('This will delete all inventory ledger rows and reset coil ID reservations. Continue?')) event.preventDefault();
+});
 
 function escapeHtml(value) {
     const div = document.createElement('div'); div.textContent = String(value ?? ''); return div.innerHTML;
@@ -266,14 +303,14 @@ if (labelDesignerForm) {
             font_weight: [400, 600, 700, 800].includes(Number(element.font_weight)) ? Number(element.font_weight) : 600,
             text_align: ['left', 'center', 'right'].includes(element.text_align) ? element.text_align : 'left',
         };
-        normalized.text = (normalized.value ? `${normalized.attribute_name}: ${normalized.value}` : normalized.attribute_name).slice(0, 180);
+        normalized.text = (normalized.value ? `${normalized.attribute_name} ${normalized.value}` : normalized.attribute_name).trim().slice(0, 180);
         return normalized;
     }
 
     function addElement(type, x = 8, y = 8) {
         const defaults = {
             product_name: {width: 72, font_size: 18, font_weight: 800},
-            barcode: {width: 76, font_size: 16, font_weight: 600, text_align: 'center'},
+            barcode: {width: 48, font_size: 12, font_weight: 600, text_align: 'center'},
             custom_text: {width: 60, font_size: 14},
         };
         const element = normalizeElement({
@@ -310,7 +347,8 @@ if (labelDesignerForm) {
             const node = document.createElement('div');
             node.className = `label-element${element.id === selectedId ? ' selected' : ''}${element.type === 'barcode' ? ' is-barcode' : ''}`;
             node.dataset.elementId = element.id;
-            node.textContent = element.text;
+            node.textContent = element.type === 'barcode' ? '' : element.text;
+            if (element.type === 'barcode') node.setAttribute('aria-label', `Barcode ${element.value}`);
             applyElementStyle(node, element);
             node.addEventListener('click', (event) => {
                 event.stopPropagation();
@@ -371,8 +409,9 @@ if (labelDesignerForm) {
         const element = selectedElement();
         const node = element ? canvas.querySelector(`[data-element-id="${CSS.escape(element.id)}"]`) : null;
         if (!element || !node) return;
-        element.text = (element.value ? `${element.attribute_name}: ${element.value}` : element.attribute_name).slice(0, 180);
-        node.textContent = element.text;
+        element.text = (element.value ? `${element.attribute_name} ${element.value}` : element.attribute_name).trim().slice(0, 180);
+        node.textContent = element.type === 'barcode' ? '' : element.text;
+        if (element.type === 'barcode') node.setAttribute('aria-label', `Barcode ${element.value}`);
         applyElementStyle(node, element);
     }
 

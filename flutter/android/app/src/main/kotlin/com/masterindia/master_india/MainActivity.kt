@@ -454,8 +454,14 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler, EventCh
         val configuredFields = printFields(row, configuredOnly = true)
         if (configuredFields.isNotEmpty()) return tsplWebLayout(row, configuredFields)
 
-        val barcode = safe(row["id"]).take(32)
-        val barcodeTextX = maxOf(35, 300 - barcode.length * 6)
+        val barcode = safe(row["id"]).take(80)
+        val barcodeNarrow = if ((barcode.length + 5) * 22 <= 530) 2 else 1
+        val barcodeWidth = (barcode.length + 5) * 11 * barcodeNarrow
+        val barcodeX = maxOf(35, 300 - barcodeWidth / 2)
+        val barcodeTextFont = if (barcode.length > 40) "2" else "3"
+        val barcodeTextWidth = barcode.length * if (barcodeTextFont == "2") 8 else 12
+        val barcodeTextX = maxOf(20, 300 - barcodeTextWidth / 2)
+        val barcodeTextY = if (barcodeWidth <= 530) 505 else 548
         val fields = printFields(row).take(7)
         val formatName = labelFormatName(row).take(36)
         val alignment = labelAlignment(row)
@@ -472,7 +478,7 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler, EventCh
             val scale = if (fontSize >= 28) 2 else 1
             val charWidth = (if (font == "1") 6 else if (font == "2") 8 else 12) * scale
             val lineLimit = maxOf(12, 520 / maxOf(1, charWidth))
-            val line = "${field.label}: ${field.value}".take(lineLimit)
+            val line = "${field.label} ${field.value}".trim().take(lineLimit)
             val fieldAlignment = field.alignment.ifBlank { alignment }
             val x = field.x ?: textX(line, fieldAlignment, charWidth)
             val y = field.y ?: (138 + index * fieldStep)
@@ -480,30 +486,38 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler, EventCh
             if (field.bold) commands.append("TEXT ${x + 1},$y,\"$font\",0,$scale,$scale,\"$line\"\r\n")
         }
         commands.append("BAR 35,365,530,2\r\n")
-        commands.append("BARCODE 100,390,\"128\",95,0,0,2,2,\"$barcode\"\r\n")
-        commands.append("TEXT $barcodeTextX,505,\"3\",0,1,1,\"$barcode\"\r\n")
+        if (barcodeWidth <= 530) {
+            commands.append("BARCODE $barcodeX,390,\"128\",95,0,0,$barcodeNarrow,2,\"$barcode\"\r\n")
+        } else {
+            commands.append("QRCODE 220,380,L,4,A,0,M2,S7,\"$barcode\"\r\n")
+        }
+        commands.append("TEXT $barcodeTextX,$barcodeTextY,\"$barcodeTextFont\",0,1,1,\"$barcode\"\r\n")
         commands.append("PRINT 1,1\r\n")
         return commands.toString().toByteArray(StandardCharsets.US_ASCII)
     }
 
     private fun tsplWebLayout(row: Map<*, *>, fields: List<LabelPrintField>): ByteArray {
         val config = row["labelConfig"] as? Map<*, *>
+        val size = labelSize(config)
+        val widthDots = size.first * 8
+        val heightDots = size.second * 8
         val commands = StringBuilder()
-        commands.append("SIZE 75 mm,75 mm\r\nGAP 2 mm,0 mm\r\nDIRECTION 1\r\nCLS\r\n")
+        commands.append("SIZE ${size.first} mm,${size.second} mm\r\nGAP 2 mm,0 mm\r\nDENSITY 12\r\nSPEED 3\r\nDIRECTION 1\r\nREFERENCE 0,0\r\nCODEPAGE UTF-8\r\nCLS\r\n")
         val borderStyle = safe(config?.get("borderStyle")).lowercase(Locale.US)
         val borderWidth = config?.get("borderWidth")?.toString()?.toIntOrNull()?.coerceIn(1, 5) ?: 1
         if (borderStyle.isNotBlank() && borderStyle != "none") {
-            commands.append("BOX 8,8,592,592,$borderWidth\r\n")
+            commands.append("BOX 2,2,${widthDots - 3},${heightDots - 3},$borderWidth\r\n")
         }
 
         fields.forEachIndexed { index, field ->
-            val x = webCoordinate(field.x, 600) ?: 30
-            val y = webCoordinate(field.y, 600) ?: (35 + index * 60)
-            val width = (webCoordinate(field.width, 600) ?: 540).coerceIn(60, 600 - x)
-            if (field.key == "id") {
-                appendWebBarcode(commands, safe(row["id"]).take(32), field, x, y, width)
+            val x = webCoordinate(field.x, widthDots) ?: 24
+            val y = webCoordinate(field.y, heightDots) ?: (28 + index * 48)
+            val width = (webCoordinate(field.width, widthDots) ?: widthDots - 48)
+                .coerceIn(24, maxOf(24, widthDots - x))
+            if (field.elementType == "barcode") {
+                appendWebBarcode(commands, safe(row["id"]).take(24), field, x, y, width, widthDots)
             } else {
-                appendWebText(commands, field, x, y, width)
+                appendWebText(commands, field, x, y, width, widthDots)
             }
         }
         commands.append("PRINT 1,1\r\n")
@@ -515,7 +529,8 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler, EventCh
         field: LabelPrintField,
         x: Int,
         y: Int,
-        width: Int
+        width: Int,
+        labelWidth: Int
     ) {
         val fontSize = field.fontSize ?: 14.0
         val font = when {
@@ -526,15 +541,15 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler, EventCh
             else -> "5"
         }
         val charWidth = when (font) { "1" -> 8; "2" -> 12; "3" -> 16; "4" -> 24; else -> 32 }
-        val text = "${field.label}: ${field.value}".take(maxOf(1, width / charWidth))
+        val text = "${field.label} ${field.value}".trim().take(maxOf(1, width / charWidth))
         val textWidth = text.length * charWidth
         val alignedX = when (field.alignment) {
             "center" -> x + maxOf(0, (width - textWidth) / 2)
             "right" -> x + maxOf(0, width - textWidth)
             else -> x
-        }.coerceIn(0, 590)
+        }.coerceIn(0, maxOf(0, labelWidth - 8))
         commands.append("TEXT $alignedX,$y,\"$font\",0,1,1,\"$text\"\r\n")
-        if (field.bold) commands.append("TEXT ${minOf(591, alignedX + 1)},$y,\"$font\",0,1,1,\"$text\"\r\n")
+        if (field.bold) commands.append("TEXT ${minOf(labelWidth - 8, alignedX + 1)},$y,\"$font\",0,1,1,\"$text\"\r\n")
     }
 
     private fun appendWebBarcode(
@@ -543,27 +558,30 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler, EventCh
         field: LabelPrintField,
         x: Int,
         y: Int,
-        width: Int
+        width: Int,
+        labelWidth: Int
     ) {
         if (barcode.isBlank()) return
-        val label = field.label.trim().let { if (it.isBlank()) "" else "$it:" }
-        val font = if ((field.fontSize ?: 14.0) >= 21) "3" else "2"
-        val labelWidth = label.length * if (font == "3") 16 else 12
-        val barcodeX = (x + if (label.isBlank()) 0 else labelWidth + 10).coerceAtMost(560)
-        val available = maxOf(40, x + width - barcodeX)
-        val estimatedWide = (barcode.length + 5) * 22
-        val narrow = if (estimatedWide <= available) 2 else 1
-        val barcodeWidth = (barcode.length + 5) * 11 * narrow
+        val available = maxOf(40, width)
+        val narrow = 1
+        val barcodeWidth = (barcode.length + 5) * 11
         val alignedBarcodeX = when (field.alignment) {
             "center" -> x + maxOf(0, (width - barcodeWidth) / 2)
             "right" -> x + maxOf(0, width - barcodeWidth)
-            else -> barcodeX
-        }.coerceIn(0, 560)
-        if (label.isNotBlank()) {
-            commands.append("TEXT $x,${y + 10},\"$font\",0,1,1,\"$label\"\r\n")
-            if (field.bold) commands.append("TEXT ${minOf(591, x + 1)},${y + 10},\"$font\",0,1,1,\"$label\"\r\n")
+            else -> x
+        }.coerceIn(0, maxOf(0, labelWidth - 16))
+        if ((barcode.length + 5) * 11 <= available) {
+            commands.append("BARCODE $alignedBarcodeX,$y,\"128\",36,0,0,$narrow,2,\"$barcode\"\r\n")
+        } else {
+            commands.append("QRCODE $x,$y,L,3,A,0,M2,S7,\"$barcode\"\r\n")
         }
-        commands.append("BARCODE $alignedBarcodeX,$y,\"128\",52,1,0,$narrow,2,\"$barcode\"\r\n")
+    }
+
+    private fun labelSize(config: Map<*, *>?): Pair<Int, Int> {
+        val parts = safe(config?.get("labelSize")).lowercase(Locale.US).split('x')
+        val width = parts.getOrNull(0)?.trim()?.toIntOrNull()?.coerceIn(20, 118) ?: 75
+        val height = parts.getOrNull(1)?.trim()?.toIntOrNull()?.coerceIn(20, 300) ?: 75
+        return width to height
     }
 
     private fun webCoordinate(value: Int?, extent: Int): Int? {
@@ -597,12 +615,23 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler, EventCh
         output.write(byteArrayOf(0x1D, 0x21, 0x00))
         output.write("\n".toByteArray(StandardCharsets.US_ASCII))
         output.write(byteArrayOf(0x1B, 0x61, 0x01))
-        output.write(byteArrayOf(0x1D, 0x48, 0x00))
-        output.write(byteArrayOf(0x1D, 0x68, 0x50))
-        output.write(byteArrayOf(0x1D, 0x77, 0x02))
-        val code128 = "{B$barcode".toByteArray(StandardCharsets.US_ASCII)
-        output.write(byteArrayOf(0x1D, 0x6B, 0x49, code128.size.toByte()))
-        output.write(code128)
+        if (barcode.length <= 32) {
+            output.write(byteArrayOf(0x1D, 0x48, 0x00))
+            output.write(byteArrayOf(0x1D, 0x68, 0x50))
+            output.write(byteArrayOf(0x1D, 0x77, 0x02))
+            val code128 = "{B$barcode".toByteArray(StandardCharsets.US_ASCII)
+            output.write(byteArrayOf(0x1D, 0x6B, 0x49, code128.size.toByte()))
+            output.write(code128)
+        } else {
+            val qr = barcode.toByteArray(StandardCharsets.US_ASCII)
+            output.write(byteArrayOf(0x1D, 0x28, 0x6B, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00))
+            output.write(byteArrayOf(0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x43, 0x04))
+            output.write(byteArrayOf(0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x45, 0x31))
+            val storedLength = qr.size + 3
+            output.write(byteArrayOf(0x1D, 0x28, 0x6B, (storedLength % 256).toByte(), (storedLength / 256).toByte(), 0x31, 0x50, 0x30))
+            output.write(qr)
+            output.write(byteArrayOf(0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x51, 0x30))
+        }
         output.write("\n$barcode\n\n\n".toByteArray(StandardCharsets.US_ASCII))
         output.write(byteArrayOf(0x1B, 0x61, 0x00))
         output.write(byteArrayOf(0x1D, 0x56, 0x41, 0x10))
@@ -611,6 +640,7 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler, EventCh
 
     private data class LabelPrintField(
         val key: String,
+        val elementType: String,
         val label: String,
         val value: String,
         val fontSize: Double?,
@@ -628,11 +658,13 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler, EventCh
             val field = item as? Map<*, *> ?: return@mapNotNull null
             val key = safe(field["key"]).lowercase(Locale.US)
             if (key.isBlank()) return@mapNotNull null
-            val value = fieldValue(row, key)
+            val runtimeValue = fieldValue(row, key)
+            val value = runtimeValue.ifBlank { safe(field["fallbackValue"]) }
             if (value.isBlank()) return@mapNotNull null
             val label = safe(field["label"]).ifBlank { key.replace('_', ' ').replaceFirstChar { it.uppercase() } }
             LabelPrintField(
                 key,
+                safe(field["elementType"]).lowercase(Locale.US).ifBlank { if (key == "id") "barcode" else "text" },
                 label.take(50),
                 value.take(120),
                 field["fontSize"]?.toString()?.toDoubleOrNull(),
@@ -646,10 +678,10 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler, EventCh
         if (fields.isNotEmpty()) return fields
         if (configuredOnly) return emptyList()
         return listOf(
-            LabelPrintField("material", "Material", safe(row["material"]), null, false, "", null, null, null),
-            LabelPrintField("variant", "Variant", safe(row["variant"]), null, false, "", null, null, null),
-            LabelPrintField("gross", "Gross", "${safe(row["gross"])} kg", null, false, "", null, null, null),
-            LabelPrintField("net", "Net", "${safe(row["net"])} kg", null, true, "", null, null, null)
+            LabelPrintField("material", "text", "Material", safe(row["material"]), null, false, "", null, null, null),
+            LabelPrintField("variant", "text", "Variant", safe(row["variant"]), null, false, "", null, null, null),
+            LabelPrintField("gross", "text", "Gross", "${safe(row["gross"])} kg", null, false, "", null, null, null),
+            LabelPrintField("net", "text", "Net", "${safe(row["net"])} kg", null, true, "", null, null, null)
         )
     }
 
@@ -665,7 +697,11 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler, EventCh
         if (directValue.isNotBlank()) return directValue
         val normalized = when {
             normalizedKey in listOf("barcode", "barcode_string", "barcode_value", "coil_id") -> "id"
+            normalizedKey in listOf("serial_no", "serial_number", "sr_no") -> "serial_number"
             normalizedKey in listOf("mother_coil_id", "parent_coil_id", "source_coil_id") -> "invoice"
+            normalizedKey == "production_line" -> "production_line_code"
+            normalizedKey in listOf("batch", "batch_no", "batch_number") -> "receipt"
+            normalizedKey in listOf("date", "current_date") -> "created_date"
             normalizedKey == "net" ||
                 normalizedKey.contains("net_weight") ||
                 normalizedKey.contains("net_weigh") ||
@@ -677,7 +713,12 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler, EventCh
             normalizedKey in listOf("parameter", "product_parameter", "baby_product_parameter") -> "variant"
             else -> normalizedKey
         }
-        val value = safe(row[normalized])
+        val value = when (normalized) {
+            "serial_number" -> safe(row["id"])
+            "production_line_code" -> safe(row["productionLineCode"])
+            "created_date" -> safe(row["createdAt"]).take(10)
+            else -> safe(row[normalized])
+        }
         return if (normalized in listOf("gross", "tare", "net") && value.isNotBlank()) "$value kg" else value
     }
 

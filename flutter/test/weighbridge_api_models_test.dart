@@ -44,10 +44,17 @@ void main() {
           'material_name': 'Aluminium Scrap',
           'entry_at': '2026-08-10T10:30:00+05:30',
           'exit_at': '2026-08-10T12:30:00+05:30',
-          'gross_weight': 15250.5,
-          'tare_weight': 4280.25,
-          'net_weight': 10970.25,
-          'status': 'completed',
+          'weights': {
+            'gross_kg': 15250.5,
+            'tare_kg': 4280.25,
+            'net_kg': 10970.25,
+          },
+          'status': {'key': 'completed', 'label': 'Exit completed'},
+          'inventory_posting': {
+            'required': true,
+            'status': 'posted',
+            'transaction_count': 1,
+          },
           'remarks': 'Material received',
         },
       ],
@@ -59,5 +66,7 @@ void main() {
     expect(entries.single.tare, 4280.25);
     expect(entries.single.net, 10970.25);
     expect(entries.single.status, 'completed');
+    expect(entries.single.inventoryPostingRequired, isTrue);
+    expect(entries.single.inventoryPostingStatus, 'posted');
   });
 }

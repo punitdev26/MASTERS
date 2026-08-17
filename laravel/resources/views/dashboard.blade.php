@@ -22,6 +22,10 @@
         </div>
     </section>
 
+    @if($pendingWeighbridgePostings > 0)
+        <div class="toast error" role="alert"><span>!</span><div><p class="font-semibold">{{ $pendingWeighbridgePostings }} completed weighbridge {{ Str::plural('entry', $pendingWeighbridgePostings) }} awaiting inventory posting</p><p>Review the posting status before relying on Scrap stock.</p></div><a class="button ghost small" href="{{ route('weighbridge-reports.index', ['posting' => 'pending']) }}">Review entries</a></div>
+    @endif
+
     <div class="stock-grid">
         @foreach($cards as $key => $card)
             <a href="{{ route('inventory.index', ['category' => $key]) }}" class="stock-card {{ $card['tone'] }}" aria-label="View {{ $card['label'] }} inventory">

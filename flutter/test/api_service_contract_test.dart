@@ -46,6 +46,7 @@ void main() {
         expect(body['gross_weight'], 15250.5);
         expect(body['tare_weight'], 4280.25);
         expect(body['status'], 'completed');
+        expect(body['inventory_posting_required'], isFalse);
         expect(body['exit_at'], isNotNull);
         return http.Response(
           jsonEncode({
@@ -73,6 +74,7 @@ void main() {
       tare: 4280.25,
       status: 'completed',
       remarks: 'Material received',
+      inventoryPostingRequired: false,
     );
     expect(result.id, 15);
     expect(result.net, 10970.25);
@@ -87,6 +89,7 @@ void main() {
         expect(body['invoice_number'], 'INV-10');
         expect(body['weighbridge_entry_id'], 15);
         expect(body['stock_category'], 'scrap');
+        expect(body['source_module'], 'weighbridge_inward');
         return http.Response('{}', 201);
       }),
     );
@@ -108,6 +111,7 @@ void main() {
       stockCategory: 'scrap',
       itemId: 1,
       movementType: 'inward',
+      sourceModule: 'weighbridge_inward',
       weighbridgeEntryId: 15,
     );
   });
@@ -280,6 +284,7 @@ void main() {
       movementType: 'produced',
       transactionId: 'TXN-APP-1001',
     );
+    await Future<void>.delayed(Duration.zero);
     expect(requestNumber, 2);
   });
 

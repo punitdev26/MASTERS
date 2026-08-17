@@ -11,7 +11,7 @@ class LocalDatabase {
     final path = p.join(await getDatabasesPath(), 'master_india.db');
     _database = await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: (db, _) => db.execute('''
         CREATE TABLE records(
           id TEXT PRIMARY KEY,
@@ -39,6 +39,9 @@ class LocalDatabase {
           status TEXT,
           remarks TEXT,
           sourceReceipt TEXT,
+          productionLineId INTEGER,
+          productionLineCode TEXT,
+          isTest INTEGER NOT NULL DEFAULT 0,
           synced INTEGER NOT NULL DEFAULT 0
         )
       '''),
@@ -56,6 +59,15 @@ class LocalDatabase {
             'status TEXT',
             'remarks TEXT',
             'sourceReceipt TEXT',
+          ]) {
+            await db.execute('ALTER TABLE records ADD COLUMN $column');
+          }
+        }
+        if (oldVersion < 3) {
+          for (final column in const [
+            'productionLineId INTEGER',
+            'productionLineCode TEXT',
+            'isTest INTEGER NOT NULL DEFAULT 0',
           ]) {
             await db.execute('ALTER TABLE records ADD COLUMN $column');
           }

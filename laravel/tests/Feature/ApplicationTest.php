@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\Weighbridge;
 use App\Models\WeighbridgeEntry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Tests\TestCase;
 
 class ApplicationTest extends TestCase
@@ -80,6 +81,49 @@ class ApplicationTest extends TestCase
         $this->actingAs($user)->get('/weighbridge-reports/'.$entry->id.'/receipt')
             ->assertOk()->assertHeader('Content-Type', 'application/pdf')->assertSee('%PDF-1.4', false)
             ->assertSee('WEIGHBRIDGE RECEIPT')->assertSee('WEIGHT SUMMARY')->assertSee('SYSTEM VERIFIED');
+    }
+
+    public function test_admin_can_import_opening_stock_and_clear_inventory_without_master_data(): void
+    {
+        $user = User::factory()->create();
+        $line = ProductionLine::create(['name' => 'Import Line', 'code' => '1', 'is_active' => true]);
+        $mother = MotherCoilProduct::create(['name' => 'Import Mother', 'is_active' => true]);
+
+        $template = $this->actingAs($user)->get('/inventory/import-template/mother-coil')
+            ->assertOk()
+            ->streamedContent();
+        $this->assertStringContainsString('Coil No', $template);
+        $this->assertStringContainsString('Alloy,Size,OD,WT', $template);
+
+        $path = tempnam(sys_get_temp_dir(), 'opening-stock');
+        file_put_contents($path, "Coil No,Alloy,Size,OD,WT\n1260812045,8011,250 MM,1200,1000\n");
+        $file = new UploadedFile($path, 'opening-stock.csv', 'text/csv', null, true);
+
+        $this->actingAs($user)->post('/inventory/import-opening-stock', [
+            'category' => 'mother_coil',
+            'item_id' => $mother->id,
+            'production_line_id' => $line->id,
+            'stock_file' => $file,
+        ])->assertRedirect('/inventory')->assertSessionHas('success');
+
+        $this->assertDatabaseHas('inventory_transactions', [
+            'record_id' => '1260812045',
+            'stock_category' => 'mother_coil',
+            'quantity' => 1000,
+            'source_module' => 'admin_inventory',
+        ]);
+        $next = app(\App\Services\CoilIdentityService::class)->reserve($line, 'mother', null, $user);
+        $this->assertSame(now()->format('ymd'), $next['date']);
+        $this->assertSame(46, $next['serial_number']);
+        $this->assertSame('1260813046', $next['record_id']);
+
+        $this->actingAs($user)->delete('/inventory/clear', [
+            'confirmation' => 'CLEAR INVENTORY',
+        ])->assertRedirect('/inventory')->assertSessionHas('success');
+
+        $this->assertDatabaseCount('inventory_transactions', 0);
+        $this->assertDatabaseHas('mother_coil_products', ['id' => $mother->id, 'name' => 'Import Mother']);
+        $this->assertDatabaseHas('production_lines', ['id' => $line->id, 'name' => 'Import Line']);
     }
 
     public function test_user_can_open_detailed_inventory_and_export_dispatch_reports(): void

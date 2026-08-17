@@ -81,11 +81,12 @@ class CustomLabelController extends Controller
             throw ValidationException::withMessages(['elements' => 'Add between 1 and 30 label attributes.']);
         }
 
-        $allowedTypes = ['custom_text', 'product_name', 'batch_number', 'weight', 'variant', 'material', 'production_line', 'date', 'barcode'];
+        $allowedTypes = ['custom_text', 'product_name', 'batch_number', 'serial_number', 'weight', 'variant', 'material', 'production_line', 'date', 'barcode'];
         $defaultNames = [
             'custom_text' => 'Label',
             'product_name' => 'Product',
             'batch_number' => 'Batch No.',
+            'serial_number' => 'Sr. No.',
             'weight' => 'Net Weight',
             'variant' => 'Variant',
             'material' => 'Material',
@@ -114,7 +115,7 @@ class CustomLabelController extends Controller
             $displayText = $isProductParameter && $attributeValue === ''
                 ? $attributeName
                 : ($hasStructuredValue
-                ? substr($attributeName.': '.$attributeValue, 0, 180)
+                ? substr(trim($attributeName.' '.$attributeValue), 0, 180)
                 : substr(trim((string) ($element['text'] ?? $attributeValue)), 0, 180));
             $cleanElements[] = [
                 'id' => substr((string) ($element['id'] ?? uniqid('label-', true)), 0, 80),

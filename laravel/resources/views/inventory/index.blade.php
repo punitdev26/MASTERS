@@ -1,11 +1,11 @@
 <x-layouts.app title="Inventory · Master India">
     @php
-        $activeFilters = collect(['from','to','line','category','search'])->filter(fn ($key) => request()->filled($key))->count();
+        $activeFilters = collect(['from','to','line','category','movement','source','search'])->filter(fn ($key) => request()->filled($key))->count();
     @endphp
     <div class="inventory-page">
         <section class="master-hero inventory-hero">
             <div class="master-hero-copy"><p class="eyebrow">Stock control</p><h1>Inventory</h1><p>Filter movements, review bucket summaries and record stock activity.</p><div class="inventory-jump-links"><a href="#bucket-summary">Bucket summary</a><a href="#movement-ledger">Movement ledger</a></div></div>
-            <div class="master-hero-actions"><div class="master-summary"><span>Ledger records</span><strong>{{ number_format($transactions->total()) }}</strong></div><button class="button primary master-create-button" data-drawer-open="create-drawer"><span>＋</span>Record movement</button></div>
+            <div class="master-hero-actions"><div class="master-summary"><span>Ledger records</span><strong>{{ number_format($transactions->total()) }}</strong></div><button class="button ghost master-create-button" data-drawer-open="import-drawer"><span>⇧</span>Import opening stock</button><button class="button primary master-create-button" data-drawer-open="create-drawer"><span>＋</span>Record movement</button></div>
         </section>
 
         <div class="operations-strip inventory-metrics">
@@ -22,6 +22,8 @@
                 <label><span>To date</span><input type="date" name="to" value="{{ request('to') }}"></label>
                 <label><span>Production line</span><select name="line"><option value="">All lines</option>@foreach($lines as $line)<option value="{{ $line->id }}" @selected(request('line') == $line->id)>{{ $line->name }}</option>@endforeach</select></label>
                 <label><span>Stock category</span><select name="category"><option value="">All categories</option>@foreach(\App\Models\InventoryTransaction::CATEGORIES as $key => $label)<option value="{{ $key }}" @selected(request('category') === $key)>{{ $label }}</option>@endforeach</select></label>
+                <label><span>Movement</span><select name="movement"><option value="">All movements</option>@foreach(['inward' => 'Inward (+)', 'produced' => 'Produced (+)', 'outward' => 'Outward (−)', 'used' => 'Used (−)'] as $key => $label)<option value="{{ $key }}" @selected(request('movement') === $key)>{{ $label }}</option>@endforeach</select></label>
+                <label><span>Source module</span><select name="source"><option value="">All modules</option>@foreach($sourceModules as $source)<option value="{{ $source }}" @selected(request('source') === $source)>{{ \App\Models\InventoryTransaction::SOURCE_MODULES[$source] ?? str($source)->replace('_',' ')->title() }}</option>@endforeach</select></label>
                 <label class="search-field"><span>Search</span><input type="search" name="search" value="{{ request('search') }}" placeholder="Reference or item"></label>
                 <button class="button primary filter-submit" type="submit">Apply filters</button><a href="{{ route('inventory.index') }}" class="button ghost">Reset</a>
             </form>
@@ -37,15 +39,42 @@
 
         <section class="panel inventory-data-panel ledger-panel" id="movement-ledger">
             <div class="panel-heading inventory-panel-heading"><div><p class="eyebrow">Transaction ledger</p><h2>Inventory movements</h2><span>Every inward, production, outward, and usage entry.</span></div><span class="record-count ledger-count">{{ $transactions->total() }} records</span></div>
-            <div class="table-wrap"><table class="data-table inventory-table ledger-table"><thead><tr><th>Date</th><th>Reference</th><th>Category / Item</th><th>Production line</th><th>Movement</th><th class="number">Quantity</th><th>Remarks</th></tr></thead><tbody>
-                @forelse($transactions as $row)<tr><td><span class="transaction-date">{{ $row->transaction_date->format('d') }}<small>{{ $row->transaction_date->format('M Y') }}</small></span></td><td><strong class="reference-code">{{ $row->reference_number }}</strong></td><td><div class="inventory-item"><small>{{ \App\Models\InventoryTransaction::CATEGORIES[$row->stock_category] }}</small><strong>{{ $row->item_name }}</strong></div></td><td><span class="line-label">{{ $row->productionLine?->name ?? '—' }}</span></td><td><span class="movement-badge {{ in_array($row->movement_type, ['outward','used']) ? 'out' : 'in' }}"><i></i>{{ ucfirst($row->movement_type) }}</span></td><td class="number closing-stock"><strong>{{ number_format($row->quantity, 3) }}</strong><small>{{ $row->unit }}</small></td><td class="max-w-xs"><span class="remarks-text">{{ $row->remarks ?: '—' }}</span></td></tr>
-                @empty<tr><td colspan="7"><x-empty-state title="No transactions found" /></td></tr>@endforelse
+            <div class="table-wrap"><table class="data-table inventory-table ledger-table"><thead><tr><th>Date</th><th>Reference</th><th>Category / Item</th><th>Production line</th><th>Source module</th><th>Movement</th><th class="number">Inventory effect</th><th>Remarks</th></tr></thead><tbody>
+                @forelse($transactions as $row)@php($isMinus = in_array($row->movement_type, ['outward','used']))<tr><td><span class="transaction-date">{{ $row->transaction_date->format('d') }}<small>{{ $row->transaction_date->format('M Y') }}</small></span></td><td><strong class="reference-code">{{ $row->reference_number }}</strong></td><td><div class="inventory-item"><small>{{ \App\Models\InventoryTransaction::CATEGORIES[$row->stock_category] }}</small><strong>{{ $row->item_name }}</strong></div></td><td><span class="line-label">{{ $row->productionLine?->name ?? '—' }}</span></td><td><span class="line-label">{{ $row->source_module_label }}</span></td><td><span class="movement-badge {{ $isMinus ? 'out' : 'in' }}"><i></i>{{ ucfirst($row->movement_type) }}</span></td><td class="number {{ $isMinus ? 'negative' : 'positive' }}"><strong>{{ $isMinus ? '−' : '+' }}{{ number_format($row->quantity, 3) }}</strong><small>{{ $row->unit }}</small></td><td class="max-w-xs"><span class="remarks-text">{{ $row->remarks ?: '—' }}</span></td></tr>
+                @empty<tr><td colspan="8"><x-empty-state title="No transactions found" /></td></tr>@endforelse
             </tbody></table></div>
             <div class="pagination-wrap">{{ $transactions->links() }}</div>
         </section>
     </div>
 
     <div class="drawer-backdrop" data-drawer-close></div>
+    <aside id="import-drawer" class="drawer" aria-hidden="true">
+        <form method="POST" action="{{ route('inventory.import-opening-stock') }}" class="drawer-form" enctype="multipart/form-data" data-stock-form>
+            @csrf
+            <div class="drawer-header"><div><p class="eyebrow">Opening stock</p><h2>Import coil stock</h2><p>Upload CSV from Excel. Mother Coil: Coil No, Alloy, Size, OD, WT. Baby Coil: Baby Coil No, Mother Coil No, Alloy, Size, OD, WT.</p></div><button type="button" class="icon-button" data-drawer-close>×</button></div>
+            <div class="drawer-body grid-form">
+                <label class="field full"><span>Import type *</span><select name="category" required data-stock-category><option value="mother_coil">Mother Coil opening stock</option><option value="baby_product">Baby Coil opening stock</option></select></label>
+                <label class="field full"><span>Item / Product *</span><select name="item_id" required data-stock-item><option value="">Select item / type</option></select></label>
+                <label class="field full"><span>Production line *</span><select name="production_line_id" required><option value="">Select production line</option>@foreach($lines as $line)<option value="{{ $line->id }}">{{ $line->name }}{{ $line->code ? ' · '.$line->code : '' }}</option>@endforeach</select></label>
+                <label class="field full"><span>CSV file *</span><input type="file" name="stock_file" accept=".csv,text/csv" required></label>
+                <div class="field full"><span>Templates</span><div class="drawer-actions-inline"><a class="button ghost small" href="{{ route('inventory.import-template','mother-coil') }}">Mother Coil CSV</a><a class="button ghost small" href="{{ route('inventory.import-template','baby-coil') }}">Baby Coil CSV</a></div></div>
+            </div>
+            <div class="drawer-footer"><button type="button" class="button ghost" data-drawer-close>Cancel</button><button class="button primary">Import stock</button></div>
+        </form>
+    </aside>
+
+    @if(auth()->user()?->role !== 'staff')
+        <section class="panel inventory-data-panel">
+            <div class="panel-heading inventory-panel-heading"><div><p class="eyebrow">Admin reset</p><h2>Clear inventory ledger</h2><span>Deletes inventory rows and coil ID reservations. Master data stays unchanged.</span></div></div>
+            <form method="POST" action="{{ route('inventory.clear') }}" class="filter-bar inventory-filters" data-danger-clear-form>
+                @csrf
+                @method('DELETE')
+                <label class="search-field"><span>Type CLEAR INVENTORY</span><input name="confirmation" placeholder="CLEAR INVENTORY" autocomplete="off" required></label>
+                <button class="button danger filter-submit" type="submit">Clear inventory</button>
+            </form>
+        </section>
+    @endif
+
     <aside id="create-drawer" class="drawer" aria-hidden="true">
         <form method="POST" action="{{ route('inventory.store') }}" class="drawer-form" data-stock-form>
             @csrf

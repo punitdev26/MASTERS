@@ -22,6 +22,7 @@ class AppController extends ChangeNotifier {
   static const _sessionKey = 'master-india-staff-session-v1';
   static const _transactionGroupsKey =
       'master-india-active-transaction-groups-v1';
+  static const _testModeKey = 'master-india-test-mode-v1';
   static const groupedRecordTypes = {
     'Scrap Weight',
     'Dross Weight',
@@ -38,10 +39,12 @@ class AppController extends ChangeNotifier {
   bool saving = false;
   bool transactionUpdating = false;
   bool online = false;
+  bool testMode = false;
   StaffSession? session;
   MasterData masterData = const MasterData();
   List<WeightRecord> records = const [];
   List<WeightRecord> webRecords = const [];
+  List<WeightRecord> liveMotherCoils = const [];
   List<CustomLabel> customLabels = const [];
   List<InventoryTransaction> inventoryTransactions = const [];
   List<WeighbridgeEntry> weighbridgeEntries = const [];
@@ -50,6 +53,10 @@ class AppController extends ChangeNotifier {
   bool messageIsError = false;
   final Random _secureRandom = Random.secure();
   final Map<String, String> activeTransactionIds = {};
+  Map<String, dynamic>? lastLabelPreview;
+
+  double get liveWeight => hardwareState.liveWeight;
+  bool get weightAvailable => testMode || hardwareState.scaleConnected;
 
   Future<void> initialize() async {
     _hardwareSubscription = hardware.stream.listen((state) {
@@ -59,6 +66,7 @@ class AppController extends ChangeNotifier {
     await hardware.initialize();
     hardwareState = hardware.state;
     final preferences = SharedPreferencesAsync();
+    testMode = await preferences.getBool(_testModeKey) ?? false;
     final saved = StaffSession.decode(await preferences.getString(_sessionKey));
     await _restoreTransactionGroups(preferences);
     await Future<void>.delayed(const Duration(milliseconds: 1400));
@@ -102,6 +110,7 @@ class AppController extends ChangeNotifier {
     masterData = const MasterData();
     records = const [];
     webRecords = const [];
+    liveMotherCoils = const [];
     customLabels = const [];
     inventoryTransactions = const [];
     weighbridgeEntries = const [];
@@ -133,6 +142,11 @@ class AppController extends ChangeNotifier {
       );
       masterData = summary.withBabyProducts(babyProducts);
       try {
+        masterData = masterData.withProductionLines(
+          await api.loadProductionLines(token),
+        );
+      } catch (_) {}
+      try {
         customLabels = await api.loadCustomLabels(token);
       } catch (_) {
         customLabels = const [];
@@ -154,7 +168,16 @@ class AppController extends ChangeNotifier {
           .map((item) => WeightRecord.fromJson(Map<String, dynamic>.from(item)))
           .map(_withWeighbridgeDetails)
           .toList();
-      webRecords = private;
+      var availableMotherCoils = const <WeightRecord>[];
+      try {
+        availableMotherCoils = await api.loadAvailableMotherCoils(token);
+      } catch (_) {}
+      liveMotherCoils = availableMotherCoils;
+      final privateIds = private.map((item) => item.id).toSet();
+      webRecords = [
+        ...availableMotherCoils.where((item) => !privateIds.contains(item.id)),
+        ...private,
+      ];
       final ids = private.map((item) => item.receipt).toSet();
       records = [
         ...private,
@@ -162,6 +185,7 @@ class AppController extends ChangeNotifier {
       ];
       online = true;
     } catch (_) {
+      liveMotherCoils = const [];
       records = local;
       online = false;
     }
@@ -189,6 +213,11 @@ class AppController extends ChangeNotifier {
     CustomLabel? labelFormat,
     WeightRecord? inventorySource,
     WeightRecord? motherCoilSource,
+    WeightRecord? scrapMotherCoilSource,
+    bool postInventory = true,
+    String? inventoryMovement,
+    String? inventorySourceModule,
+    String? inventoryRemarks,
     Map<String, String> labelDetails = const {},
     String? driverName,
     String? driverPhone,
@@ -202,6 +231,10 @@ class AppController extends ChangeNotifier {
     String? remarks,
     String? sourceReceipt,
     Future<int?> Function(WeightRecord record)? syncDetails,
+    String? recordId,
+    int? productionLineId,
+    String? productionLineCode,
+    String? parentRecordId,
   }) async {
     if (saving) {
       throw const ApiException('A record is already being saved.');
@@ -219,27 +252,44 @@ class AppController extends ChangeNotifier {
     if (print && labelFormat == null) {
       throw const ApiException('Select a custom label format before saving.');
     }
-    final transactionId = activeTransactionIds[type];
+    var transactionId = activeTransactionIds[type];
     if (groupedRecordTypes.contains(type) && transactionId == null) {
-      throw const ApiException('Start a transaction before saving an entry.');
+      transactionId = await _startTransaction(type, announce: false);
     }
     double? motherCoilDebit;
     if (motherCoilSource != null) {
-      final available = webRecords.any(
-        (record) =>
-            record.type == 'Line Output' && record.id == motherCoilSource.id,
-      );
+      final available = webRecords
+          .followedBy(records)
+          .any(
+            (record) =>
+                record.type == 'Line Output' &&
+                !record.isTest &&
+                record.id == motherCoilSource.id,
+          );
       if (!available) {
         throw const ApiException('Select an available web Mother Coil ID.');
       }
       final remaining = motherCoilRemaining(motherCoilSource);
-      motherCoilDebit = remaining;
+      motherCoilDebit = net;
+      if (motherCoilDebit > remaining) {
+        throw ApiException(
+          'Baby coil weight exceeds the ${remaining.toStringAsFixed(3)} kg available in this Mother Coil.',
+        );
+      }
+    }
+    if (scrapMotherCoilSource != null) {
+      final remaining = motherCoilRemaining(scrapMotherCoilSource);
+      if (net > remaining) {
+        throw ApiException(
+          'Scrap weight exceeds the ${remaining.toStringAsFixed(3)} kg available in this Mother Coil.',
+        );
+      }
     }
     saving = true;
     notifyListeners();
     final stamp = DateTime.now().millisecondsSinceEpoch.toString();
     final record = WeightRecord(
-      id: _newRecordId(type),
+      id: recordId ?? _newRecordId(type),
       receipt: 'MI-${stamp.substring(stamp.length - 5)}',
       invoice: invoice.trim().isEmpty ? 'PENDING' : invoice.trim(),
       material: material,
@@ -251,7 +301,9 @@ class AppController extends ChangeNotifier {
       truck: truck?.trim(),
       customer: customer?.trim(),
       operator: session?.name ?? 'Staff',
-      printStatus: print ? 'printed' : 'not_required',
+      printStatus: print
+          ? (testMode ? 'test_preview' : 'printed')
+          : 'not_required',
       createdAt: DateTime.now(),
       driverName: driverName?.trim(),
       driverPhone: driverPhone?.trim(),
@@ -264,6 +316,9 @@ class AppController extends ChangeNotifier {
       status: status,
       remarks: remarks?.trim(),
       sourceReceipt: sourceReceipt,
+      productionLineId: productionLineId,
+      productionLineCode: productionLineCode,
+      isTest: false,
     );
     var synced = false;
     try {
@@ -276,17 +331,28 @@ class AppController extends ChangeNotifier {
       final weighbridgeEntryId = syncDetails == null
           ? null
           : await syncDetails(record);
-      final inventory = _inventoryFor(record, source: inventorySource);
-      await api.saveInventory(
-        token: session!.token,
-        record: record,
-        stockCategory: inventory.category,
-        itemId: inventory.item.id,
-        productionLineId: inventory.line?.id,
-        movementType: inventory.movement,
-        weighbridgeEntryId: weighbridgeEntryId,
-        transactionId: transactionId,
-      );
+      if (postInventory) {
+        final inventory = _inventoryFor(
+          record,
+          source: inventorySource,
+          movementOverride: inventoryMovement,
+        );
+        await api.saveInventory(
+          token: session!.token,
+          record: record,
+          stockCategory: inventory.category,
+          itemId: inventory.item.id,
+          productionLineId: inventory.line?.id,
+          movementType: inventory.movement,
+          sourceModule: inventorySourceModule ?? _sourceModuleFor(record.type),
+          remarks: inventoryRemarks,
+          weighbridgeEntryId: weighbridgeEntryId,
+          transactionId: transactionId,
+          parentRecordId: parentRecordId ?? scrapMotherCoilSource?.id,
+        );
+      } else {
+        await api.saveOperationalRecord(token: session!.token, record: record);
+      }
       if (motherCoilSource != null) {
         await _saveMotherCoilConsumption(
           record,
@@ -303,18 +369,17 @@ class AppController extends ChangeNotifier {
       ];
       online = true;
       if (print) {
-        try {
-          await hardware.printLabel({
-            ...record.toJson(),
-            ...labelDetails,
-            'labelConfig': labelFormat!.toPrintConfig(),
-          });
-          showMessage('$type saved and label printed.');
-        } catch (error) {
-          showMessage(
-            '$type saved, but the label could not print. Check the printer connection and try again.',
-            error: true,
-          );
+        final preview = {
+          ...record.toJson(),
+          ...labelDetails,
+          if (labelFormat != null) 'labelConfig': labelFormat.toPrintConfig(),
+        };
+        lastLabelPreview = preview;
+        if (testMode) {
+          showMessage('$type saved to live inventory. Label preview is ready.');
+        } else {
+          unawaited(_printLabelInBackground(type, preview));
+          showMessage('$type saved. Printing label…');
         }
       } else {
         showMessage('$type saved.');
@@ -371,6 +436,7 @@ class AppController extends ChangeNotifier {
       entryAt: entryTime,
       status: 'inside',
       remarks: remarks,
+      postInventory: false,
       syncDetails: (record) async {
         final synced = await api.syncWeighbridgeEntry(
           token: session!.token,
@@ -387,6 +453,7 @@ class AppController extends ChangeNotifier {
           tare: 0,
           status: 'inside',
           remarks: remarks,
+          inventoryPostingRequired: true,
         );
         weighbridgeEntries = [
           synced,
@@ -447,6 +514,12 @@ class AppController extends ChangeNotifier {
       status: 'completed',
       remarks: remarks,
       sourceReceipt: entry.receipt,
+      postInventory: mode == 'Empty exit',
+      inventorySource: entry,
+      inventoryMovement: 'inward',
+      inventorySourceModule: 'weighbridge_inward',
+      inventoryRemarks:
+          'Weighbridge inward · ${entry.receipt} · ${entry.material} / ${entry.variant}',
       syncDetails: (record) async {
         final synced = await api.syncWeighbridgeEntry(
           token: session!.token,
@@ -469,6 +542,7 @@ class AppController extends ChangeNotifier {
           tare: tare,
           status: 'completed',
           remarks: remarks,
+          inventoryPostingRequired: mode == 'Empty exit',
         );
         weighbridgeEntries = [
           synced,
@@ -489,30 +563,105 @@ class AppController extends ChangeNotifier {
   }
 
   List<WeightRecord> get availableMotherCoils => webRecords
+      .followedBy(records)
       .where(
         (record) =>
-            record.type == 'Line Output' && motherCoilRemaining(record) > 0,
+            record.type == 'Line Output' &&
+            !record.isTest &&
+            motherCoilRemaining(record) > 0,
       )
+      .fold(<String, WeightRecord>{}, (rows, record) {
+        rows[record.id] = record;
+        return rows;
+      })
+      .values
       .toList();
+
+  List<WeightRecord> get selectableMotherCoils {
+    final source = liveMotherCoils.isNotEmpty
+        ? liveMotherCoils
+        : availableMotherCoils;
+    return source
+        .where(
+          (record) =>
+              record.type == 'Line Output' &&
+              !record.isTest &&
+              motherCoilRemaining(record) > 0,
+        )
+        .fold(<String, WeightRecord>{}, (rows, record) {
+          rows[record.id] = record;
+          return rows;
+        })
+        .values
+        .toList();
+  }
 
   double motherCoilRemaining(WeightRecord source) {
     final code = source.id.trim().toLowerCase();
-    final convertedToBaby = records.any(
+    final hasOriginalLocalRecord = records.any(
       (record) =>
-          record.type == 'Baby Inward' &&
-          (record.invoice.trim().toLowerCase() == code ||
-              record.variant.trim().toLowerCase() == code),
+          record.type == 'Line Output' &&
+          record.id.trim().toLowerCase() == code &&
+          record.receipt == source.receipt,
     );
-    if (convertedToBaby) return 0;
+    if (!hasOriginalLocalRecord) {
+      return double.parse(source.net.clamp(0, source.net).toStringAsFixed(3));
+    }
+    final babyConsumed = records
+        .where(
+          (record) =>
+              record.type == 'Baby Inward' &&
+              record.isTest == source.isTest &&
+              (record.invoice.trim().toLowerCase() == code ||
+                  record.variant.trim().toLowerCase() == code),
+        )
+        .fold<double>(0, (total, record) => total + record.net);
+    final scrapConsumed = records
+        .where(
+          (record) =>
+              record.type == 'Scrap Weight' &&
+              record.isTest == source.isTest &&
+              (record.invoice.trim().toLowerCase() == code ||
+                  record.sourceReceipt?.trim().toLowerCase() == code),
+        )
+        .fold<double>(0, (total, record) => total + record.net);
     final dispatched = records
         .where(
           (record) =>
               record.type == 'Dispatch' &&
+              record.isTest == source.isTest &&
               record.variant.trim().toLowerCase() == code,
         )
         .fold<double>(0, (total, record) => total + record.net);
     return double.parse(
-      (source.net - dispatched).clamp(0, source.net).toStringAsFixed(3),
+      (source.net - babyConsumed - scrapConsumed - dispatched)
+          .clamp(0, source.net)
+          .toStringAsFixed(3),
+    );
+  }
+
+  Future<WeightRecord> saveLineOutput({
+    required ApiItem line,
+    required String coil,
+    required String alloy,
+    required double gross,
+    required double tare,
+    required CustomLabel? labelFormat,
+    bool printLabel = true,
+  }) async {
+    final id = await _coilId(type: 'mother', line: line);
+    return saveRecord(
+      type: 'Line Output',
+      invoice: coil,
+      material: alloy,
+      variant: line.name,
+      gross: gross,
+      tare: tare,
+      print: printLabel,
+      labelFormat: labelFormat,
+      recordId: id,
+      productionLineId: line.id,
+      productionLineCode: line.code,
     );
   }
 
@@ -520,16 +669,48 @@ class AppController extends ChangeNotifier {
     required WeightRecord? motherCoil,
     required String product,
     Map<String, String> productParameters = const {},
+    String manualGrossLabel = '',
+    double additionalGrossWeight = 0,
     required double gross,
     required double tare,
     required CustomLabel? labelFormat,
-  }) {
+  }) async {
     if (motherCoil == null) {
       throw const ApiException('Select an available Mother Coil ID.');
     }
     if (gross - tare <= 0) {
       throw const ApiException('A valid baby inward net weight is required.');
     }
+    final line = masterData.productionLines.cast<ApiItem?>().firstWhere(
+      (candidate) =>
+          candidate!.id == motherCoil.productionLineId ||
+          candidate.name.toLowerCase() == motherCoil.variant.toLowerCase(),
+      orElse: () => null,
+    );
+    if (line == null) {
+      throw const ApiException(
+        'The Mother Coil production line is unavailable.',
+      );
+    }
+    final scaleNet = gross - tare;
+    final double additionalWeight = additionalGrossWeight < 0
+        ? 0.0
+        : additionalGrossWeight;
+    final double labelGross = additionalWeight > 0
+        ? scaleNet + additionalWeight
+        : gross;
+    final double labelTare = additionalWeight > 0 ? additionalWeight : tare;
+    final cleanManualGrossLabel = manualGrossLabel.trim().isEmpty
+        ? 'Packing Weight'
+        : manualGrossLabel.trim();
+    final parameterText = productParameters.entries
+        .map((entry) => '${entry.key}: ${entry.value}')
+        .join(' · ');
+    final id = await _coilId(
+      type: 'baby',
+      line: line,
+      parentRecordId: motherCoil.id,
+    );
     return saveRecord(
       type: 'Baby Inward',
       invoice: motherCoil.id,
@@ -540,14 +721,28 @@ class AppController extends ChangeNotifier {
         ),
         motherCoil.variant.trim(),
       ].where((value) => value.isNotEmpty).join(' · '),
-      gross: gross,
-      tare: tare,
+      gross: labelGross,
+      tare: labelTare,
       print: true,
       labelFormat: labelFormat,
       motherCoilSource: motherCoil,
+      recordId: id,
+      productionLineId: line.id,
+      productionLineCode: line.code,
+      parentRecordId: motherCoil.id,
       labelDetails: {
         for (final entry in productParameters.entries)
           _labelDetailKey(entry.key): entry.value,
+        if (additionalWeight > 0) ...{
+          _labelDetailKey(cleanManualGrossLabel): _formatWeight(
+            additionalWeight,
+          ),
+          'manual_gross_weight': _formatWeight(additionalWeight),
+          'packing_weight': _formatWeight(additionalWeight),
+          'additional_weight': _formatWeight(additionalWeight),
+          'label_gross_weight': _formatWeight(labelGross),
+          'scale_net_weight': _formatWeight(scaleNet),
+        },
         for (final key in const [
           'product_parameters',
           'selected_parameters',
@@ -556,10 +751,38 @@ class AppController extends ChangeNotifier {
           'product_parameter',
           'baby_product_parameter',
         ])
-          key: productParameters.entries
-              .map((entry) => '${entry.key}: ${entry.value}')
-              .join(' · '),
+          key: parameterText,
       },
+    );
+  }
+
+  Future<WeightRecord> saveScrapWeight({
+    required String mode,
+    required String line,
+    required String material,
+    required double gross,
+    required double tare,
+    WeightRecord? motherCoil,
+  }) {
+    final fromMotherCoil =
+        (mode == 'Production line to scrap' || mode == 'Line to scrap yard') &&
+        motherCoil != null;
+    return saveRecord(
+      type: 'Scrap Weight',
+      invoice: fromMotherCoil ? motherCoil.id : 'INTERNAL',
+      material: material,
+      variant: '$mode · $line',
+      gross: gross,
+      tare: tare,
+      inventoryMovement: mode == 'Scrap yard to line' ? 'used' : 'produced',
+      inventorySourceModule: mode == 'Scrap yard to line'
+          ? 'scrap_yard_to_line'
+          : 'line_to_scrap_yard',
+      inventoryRemarks: fromMotherCoil
+          ? '$mode · $line · $material · Mother Coil ${motherCoil.id}'
+          : '$mode · $line · $material',
+      scrapMotherCoilSource: fromMotherCoil ? motherCoil : null,
+      sourceReceipt: fromMotherCoil ? motherCoil.id : null,
     );
   }
 
@@ -569,6 +792,7 @@ class AppController extends ChangeNotifier {
     return records.cast<WeightRecord?>().firstWhere(
       (record) =>
           (record!.type == 'Line Output' || record.type == 'Baby Inward') &&
+          !record.isTest &&
           record.id.trim().toLowerCase() == code,
       orElse: () => null,
     );
@@ -581,6 +805,7 @@ class AppController extends ChangeNotifier {
         .where(
           (record) =>
               record.type == 'Dispatch' &&
+              record.isTest == source.isTest &&
               record.variant.trim().toLowerCase() == code,
         )
         .fold<double>(0, (total, record) => total + record.net);
@@ -659,9 +884,25 @@ class AppController extends ChangeNotifier {
     return id;
   }
 
+  Future<String> _coilId({
+    required String type,
+    required ApiItem line,
+    String? parentRecordId,
+  }) async {
+    final token = session?.token;
+    if (token == null) throw const ApiException('Staff login is required.');
+    return api.reserveCoilId(
+      token: token,
+      productionLineId: line.id,
+      coilType: type,
+      parentRecordId: parentRecordId,
+    );
+  }
+
   _InventorySelection _inventoryFor(
     WeightRecord record, {
     WeightRecord? source,
+    String? movementOverride,
   }) {
     final category = record.type == 'Dross Weight'
         ? 'dross'
@@ -680,24 +921,67 @@ class AppController extends ChangeNotifier {
       throw const ApiException('No matching API inventory item is configured.');
     }
     final lookup = source ?? record;
-    final terms = '${lookup.material} ${lookup.variant} ${lookup.invoice}'
-        .toLowerCase();
-    final item = available.cast<ApiItem?>().firstWhere(
-      (candidate) => terms.contains(candidate!.name.toLowerCase()),
-      orElse: () => available.first,
-    )!;
+    final item = _exactInventoryItem(category, available, lookup);
     final line = masterData.productionLines.cast<ApiItem?>().firstWhere(
       (candidate) =>
           record.variant.toLowerCase().contains(candidate!.name.toLowerCase()),
       orElse: () => null,
     );
-    final movement = record.type == 'Dispatch'
-        ? 'outward'
-        : record.type == 'Truck Entry'
-        ? 'inward'
-        : 'produced';
+    final movement =
+        movementOverride ??
+        (record.type == 'Dispatch'
+            ? 'outward'
+            : record.type == 'Truck Entry'
+            ? 'inward'
+            : 'produced');
     return _InventorySelection(category, item, line, movement);
   }
+
+  ApiItem _exactInventoryItem(
+    String category,
+    List<ApiItem> available,
+    WeightRecord lookup,
+  ) {
+    final aliases = <String>{
+      _normalInventoryName(lookup.material),
+      _normalInventoryName(lookup.invoice),
+      _normalInventoryName('${lookup.material} ${lookup.variant}'),
+    }..removeWhere((value) => value.isEmpty || value == 'internal');
+    final exact = available
+        .where(
+          (candidate) => aliases.contains(_normalInventoryName(candidate.name)),
+        )
+        .toList();
+    if (exact.length == 1) return exact.single;
+
+    // Dross screens select a dross type. A type is safe only when it maps to
+    // exactly one configured inventory item; ambiguity must be fixed in master
+    // data instead of silently posting to the first item.
+    if (category == 'dross') {
+      final selectedType = _normalInventoryName(lookup.material);
+      final typeMatches = available
+          .where(
+            (candidate) => _normalInventoryName(
+              candidate.name,
+            ).startsWith('$selectedType '),
+          )
+          .toList();
+      if (typeMatches.length == 1) return typeMatches.single;
+    }
+
+    throw ApiException(
+      'No exact $category inventory item matches "${lookup.material}". Check the master-data mapping before saving.',
+    );
+  }
+
+  String _sourceModuleFor(String recordType) => switch (recordType) {
+    'Scrap Weight' => 'line_to_scrap_yard',
+    'Dross Weight' => 'dross_weight',
+    'Line Output' => 'line_output',
+    'Baby Inward' => 'baby_inward',
+    'Dispatch' => 'coil_dispatch',
+    _ => 'admin_inventory',
+  };
 
   Future<void> _saveMotherCoilConsumption(
     WeightRecord babyRecord,
@@ -710,13 +994,7 @@ class AppController extends ChangeNotifier {
     if (items.isEmpty) {
       throw const ApiException('No Mother Coil inventory item is configured.');
     }
-    final terms =
-        '${motherCoil.material} ${motherCoil.variant} ${motherCoil.invoice}'
-            .toLowerCase();
-    final item = items.cast<ApiItem?>().firstWhere(
-      (candidate) => terms.contains(candidate!.name.toLowerCase()),
-      orElse: () => items.first,
-    )!;
+    final item = _exactInventoryItem('mother_coil', items, motherCoil);
     final line = masterData.productionLines.cast<ApiItem?>().firstWhere(
       (candidate) => motherCoil.variant.toLowerCase().contains(
         candidate!.name.toLowerCase(),
@@ -730,6 +1008,7 @@ class AppController extends ChangeNotifier {
       itemId: item.id,
       productionLineId: line?.id,
       movementType: 'outward',
+      sourceModule: 'baby_inward_mother_consumption',
       referenceNumber: '${babyRecord.receipt}-MC',
       quantity: quantity,
       includeTransaction: false,
@@ -742,11 +1021,18 @@ class AppController extends ChangeNotifier {
       activeTransactionIds[recordType];
 
   Future<void> startTransaction(String recordType) async {
+    await _startTransaction(recordType);
+  }
+
+  Future<String> _startTransaction(
+    String recordType, {
+    bool announce = true,
+  }) async {
     if (!groupedRecordTypes.contains(recordType)) {
       throw const ApiException('This screen does not use transaction groups.');
     }
     if (activeTransactionIds.containsKey(recordType)) {
-      throw const ApiException('This transaction is already active.');
+      return activeTransactionIds[recordType]!;
     }
     final token = session?.token;
     if (token == null) throw const ApiException('Staff login is required.');
@@ -765,10 +1051,28 @@ class AppController extends ChangeNotifier {
       );
       activeTransactionIds[recordType] = transactionId;
       await _saveTransactionGroups();
-      showMessage('$recordType transaction started: $transactionId');
+      if (announce) {
+        showMessage('$recordType transaction started: $transactionId');
+      }
+      return transactionId;
     } finally {
       transactionUpdating = false;
       notifyListeners();
+    }
+  }
+
+  Future<void> _printLabelInBackground(
+    String recordType,
+    Map<String, dynamic> preview,
+  ) async {
+    try {
+      await hardware.printLabel({...preview});
+      showMessage('$recordType label printed.');
+    } catch (_) {
+      showMessage(
+        '$recordType was saved, but the label could not print. Check the printer connection and use Reprint.',
+        error: true,
+      );
     }
   }
 
@@ -808,7 +1112,9 @@ class AppController extends ChangeNotifier {
         for (final entry in decoded.entries) {
           final type = '${entry.key}';
           final id = '${entry.value}'.trim();
-          if (groupedRecordTypes.contains(type) && id.isNotEmpty) {
+          if (groupedRecordTypes.contains(type) &&
+              id.isNotEmpty &&
+              !id.startsWith('TEST-')) {
             activeTransactionIds[type] = id;
           }
         }
@@ -816,10 +1122,17 @@ class AppController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> _saveTransactionGroups() => SharedPreferencesAsync().setString(
-    _transactionGroupsKey,
-    jsonEncode(activeTransactionIds),
-  );
+  Future<void> _saveTransactionGroups() async {
+    try {
+      await SharedPreferencesAsync().setString(
+        _transactionGroupsKey,
+        jsonEncode(activeTransactionIds),
+      );
+    } catch (_) {
+      // The server and in-memory transaction remain authoritative if local
+      // preference storage is temporarily unavailable.
+    }
+  }
 
   Future<void> exportPdf() async {
     final token = session?.token;
@@ -830,6 +1143,15 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> reprintLabel(WeightRecord record, {CustomLabel? format}) async {
+    if (testMode) {
+      lastLabelPreview = {
+        ...record.toJson(),
+        ..._labelDetailsFromVariant(record.variant),
+        if (format != null) 'labelConfig': format.toPrintConfig(),
+      };
+      showMessage('${record.id} label preview is ready.');
+      return;
+    }
     try {
       await hardware.printLabel({
         ...record.toJson(),
@@ -857,6 +1179,28 @@ class AppController extends ChangeNotifier {
     });
   }
 
+  Future<void> setTestMode(bool enabled) async {
+    testMode = enabled;
+    activeTransactionIds.removeWhere((_, id) => id.startsWith('TEST-'));
+    await _saveTransactionGroups();
+    await SharedPreferencesAsync().setBool(_testModeKey, enabled);
+    showMessage(
+      enabled
+          ? 'Manual Hardware Mode enabled. Live inventory sync remains active.'
+          : 'Hardware Mode enabled. Live scale and printer are active.',
+    );
+    notifyListeners();
+  }
+
+  void setTestWeight(double value) {
+    if (!testMode) return;
+    hardwareState = hardwareState.copyWith(
+      liveWeight: value < 0 ? 0 : value,
+      scaleName: 'Manual test weight',
+    );
+    notifyListeners();
+  }
+
   @override
   void dispose() {
     _hardwareSubscription?.cancel();
@@ -874,6 +1218,16 @@ String _labelDetailKey(String value) => value
     .toLowerCase()
     .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
     .replaceAll(RegExp(r'^_+|_+$'), '');
+
+String _formatWeight(double value) =>
+    value.toStringAsFixed(value.truncateToDouble() == value ? 0 : 3);
+
+String _normalInventoryName(String value) => value
+    .trim()
+    .toLowerCase()
+    .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
 
 Map<String, String> _labelDetailsFromVariant(String variant) {
   final details = <String, String>{};

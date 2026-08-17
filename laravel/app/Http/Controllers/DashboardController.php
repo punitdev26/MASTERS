@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\InventoryTransaction;
 use App\Models\ProductionLine;
+use App\Models\WeighbridgeEntry;
 use App\Services\StockService;
 
 class DashboardController extends Controller
@@ -26,7 +27,12 @@ class DashboardController extends Controller
             $transaction->item_name = StockService::itemName($transaction->stock_category, $transaction->item_id);
             return $transaction;
         });
+        $pendingWeighbridgePostings = WeighbridgeEntry::query()
+            ->where('status', 'completed')
+            ->where('inventory_posting_required', true)
+            ->whereDoesntHave('inventoryTransactions')
+            ->count();
 
-        return view('dashboard', compact('totals', 'lineSummary', 'recent'));
+        return view('dashboard', compact('totals', 'lineSummary', 'recent', 'pendingWeighbridgePostings'));
     }
 }

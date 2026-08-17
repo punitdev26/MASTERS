@@ -23,7 +23,7 @@ class WeighbridgeEntryController extends Controller
             'per_page' => ['nullable', 'integer', 'between:1,100'],
         ]);
 
-        $query = WeighbridgeEntry::with('weighbridge')->latest('entry_at');
+        $query = WeighbridgeEntry::with('weighbridge')->withCount('inventoryTransactions')->latest('entry_at');
         if (! empty($data['from'])) $query->whereDate('entry_at', '>=', $data['from']);
         if (! empty($data['to'])) $query->whereDate('entry_at', '<=', $data['to']);
         if (! empty($data['weighbridge_id'])) $query->where('weighbridge_id', $data['weighbridge_id']);
@@ -56,7 +56,7 @@ class WeighbridgeEntryController extends Controller
 
     public function show(WeighbridgeEntry $entry)
     {
-        return response()->json(['data' => $this->transform($entry->load('weighbridge'))]);
+        return response()->json(['data' => $this->transform($entry->load('weighbridge')->loadCount('inventoryTransactions'))]);
     }
 
     public function store(Request $request)
@@ -73,7 +73,7 @@ class WeighbridgeEntryController extends Controller
 
         return response()->json([
             'message' => $existing ? 'Weighbridge entry synced successfully.' : 'Weighbridge entry created successfully.',
-            'data' => $this->transform($entry->load('weighbridge')),
+            'data' => $this->transform($entry->load('weighbridge')->loadCount('inventoryTransactions')),
         ], $existing ? 200 : 201);
     }
 
@@ -87,7 +87,7 @@ class WeighbridgeEntryController extends Controller
         $entry->update($this->prepare($merged, $request, $entry));
         AuditService::record('updated', $entry, ['receipt' => $entry->receipt_number, 'source' => 'api']);
 
-        return response()->json(['message' => 'Weighbridge entry updated successfully.', 'data' => $this->transform($entry->load('weighbridge'))]);
+        return response()->json(['message' => 'Weighbridge entry updated successfully.', 'data' => $this->transform($entry->load('weighbridge')->loadCount('inventoryTransactions'))]);
     }
 
     private function validateEntry(Request $request, ?WeighbridgeEntry $entry, bool $partial): array
@@ -110,6 +110,7 @@ class WeighbridgeEntryController extends Controller
             'gross_weight' => ['nullable', 'numeric', 'min:0'],
             'tare_weight' => ['nullable', 'numeric', 'min:0'],
             'status' => ['nullable', Rule::in(['inside', 'weighing', 'completed'])],
+            'inventory_posting_required' => ['nullable', 'boolean'],
             'remarks' => ['nullable', 'string', 'max:1000'],
         ]);
     }
@@ -141,6 +142,11 @@ class WeighbridgeEntryController extends Controller
             'entry_at' => $entry->entry_at?->toIso8601String(),
             'exit_at' => $entry->exit_at?->toIso8601String(),
             'status' => ['key' => $entry->status, 'label' => WeighbridgeEntry::STATUSES[$entry->status] ?? ucfirst($entry->status)],
+            'inventory_posting' => [
+                'required' => (bool) $entry->inventory_posting_required,
+                'status' => $entry->inventory_posting_status,
+                'transaction_count' => (int) ($entry->inventory_transactions_count ?? $entry->inventoryTransactions()->count()),
+            ],
             'weights' => [
                 'gross_kg' => $entry->gross_weight === null ? null : (float) $entry->gross_weight,
                 'tare_kg' => $entry->tare_weight === null ? null : (float) $entry->tare_weight,

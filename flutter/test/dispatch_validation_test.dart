@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:master_india/app_controller.dart';
 import 'package:master_india/models.dart';
-import 'package:master_india/services/api_service.dart';
 
 WeightRecord record({
   required String id,
@@ -48,7 +47,7 @@ void main() {
     controller.dispose();
   });
 
-  test('mother coil becomes unavailable after one baby inward', () {
+  test('mother coil balance subtracts baby inward quantity', () {
     final controller = AppController();
     final first = record(id: 'MC-100', type: 'Line Output', net: 100);
     final second = record(id: 'MC-200', type: 'Line Output', net: 50);
@@ -59,34 +58,27 @@ void main() {
       record(id: 'BC-1', type: 'Baby Inward', net: 35, invoice: 'MC-100'),
     ];
 
-    expect(controller.motherCoilRemaining(first), 0);
-    expect(controller.dispatchRemaining('MC-100', first), 0);
+    expect(controller.motherCoilRemaining(first), 65);
+    expect(controller.dispatchRemaining('MC-100', first), 65);
     expect(controller.availableMotherCoils.map((record) => record.id), [
+      'MC-100',
       'MC-200',
     ]);
     controller.dispose();
   });
 
-  test('grouped workflow cannot save before transaction start', () async {
+  test('baby coil selection prefers live available mother coil IDs', () {
     final controller = AppController();
+    controller.liveMotherCoils = [
+      record(id: '1260812045', type: 'Line Output', net: 6730),
+    ];
+    controller.records = [
+      record(id: 'MI-34493-MC', type: 'Line Output', net: 100),
+    ];
 
-    await expectLater(
-      controller.saveRecord(
-        type: 'Line Output',
-        invoice: 'Mother Coil',
-        material: 'Aluminium 1100',
-        variant: 'Line 02',
-        gross: 110,
-        tare: 10,
-      ),
-      throwsA(
-        isA<ApiException>().having(
-          (error) => error.message,
-          'message',
-          'Start a transaction before saving an entry.',
-        ),
-      ),
-    );
+    expect(controller.selectableMotherCoils.map((record) => record.id), [
+      '1260812045',
+    ]);
     controller.dispose();
   });
 }

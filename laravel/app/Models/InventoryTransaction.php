@@ -13,9 +13,22 @@ class InventoryTransaction extends Model
         'baby_product' => 'Baby Product Stock',
     ];
 
+    public const SOURCE_MODULES = [
+        'admin_inventory' => 'Admin inventory',
+        'weighbridge_inward' => 'Weighbridge inward',
+        'scrap_yard_to_line' => 'Scrap Yard to Line',
+        'line_to_scrap_yard' => 'Line to Scrap Yard',
+        'dross_weight' => 'Dross weighing',
+        'line_output' => 'Line output',
+        'baby_inward' => 'Baby inward',
+        'baby_inward_mother_consumption' => 'Baby inward · Mother Coil consumption',
+        'line_to_scrap_yard_mother_consumption' => 'Line to Scrap Yard · Mother Coil consumption',
+        'coil_dispatch' => 'Coil dispatch',
+    ];
+
     protected $fillable = [
-        'transaction_group_id', 'transaction_date', 'reference_number', 'record_id', 'weighbridge_entry_id', 'invoice_number', 'stock_category', 'item_id',
-        'production_line_id', 'movement_type', 'quantity', 'gross_weight', 'tare_weight', 'net_weight', 'unit', 'remarks', 'created_by',
+        'transaction_group_id', 'transaction_date', 'reference_number', 'record_id', 'parent_record_id', 'weighbridge_entry_id', 'invoice_number', 'stock_category', 'item_id',
+        'production_line_id', 'movement_type', 'source_module', 'quantity', 'gross_weight', 'tare_weight', 'net_weight', 'unit', 'remarks', 'created_by',
     ];
 
     protected $casts = [
@@ -51,5 +64,10 @@ class InventoryTransaction extends Model
         return in_array($this->movement_type, ['outward', 'used'], true)
             ? -1 * (float) $this->quantity
             : (float) $this->quantity;
+    }
+
+    public function getSourceModuleLabelAttribute(): string
+    {
+        return self::SOURCE_MODULES[$this->source_module] ?? ($this->source_module ? str($this->source_module)->replace('_', ' ')->title() : 'Legacy / unspecified');
     }
 }

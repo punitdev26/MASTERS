@@ -454,6 +454,7 @@ class InventoryReportController extends Controller
 
     private function sourceMotherCoilRecordId(InventoryTransaction $row): ?string
     {
+        if ($row->parent_record_id) return $row->parent_record_id;
         foreach ([$row->remarks, $row->invoice_number] as $value) {
             if ($value && preg_match('/\bMC-[A-Z0-9]+(?:-[A-Z0-9]+)+\b/i', $value, $match)) return strtoupper($match[0]);
         }

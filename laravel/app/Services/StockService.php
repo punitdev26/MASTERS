@@ -76,4 +76,32 @@ class StockService
         }
         return self::signedTotal($query->get());
     }
+
+    public static function currentStockForRecord(string $category, string $recordId): float
+    {
+        $recordId = trim($recordId);
+        if ($recordId === '') {
+            return 0.0;
+        }
+
+        $incoming = InventoryTransaction::query()
+            ->where('stock_category', $category)
+            ->where('record_id', $recordId)
+            ->whereIn('movement_type', ['inward', 'produced'])
+            ->sum('quantity');
+
+        $outgoingByRecord = InventoryTransaction::query()
+            ->where('stock_category', $category)
+            ->where('record_id', $recordId)
+            ->whereIn('movement_type', ['outward', 'used'])
+            ->sum('quantity');
+
+        $outgoingByParent = InventoryTransaction::query()
+            ->where('stock_category', $category)
+            ->where('parent_record_id', $recordId)
+            ->whereIn('movement_type', ['outward', 'used'])
+            ->sum('quantity');
+
+        return round((float) $incoming - (float) $outgoingByRecord - (float) $outgoingByParent, 3);
+    }
 }

@@ -4,24 +4,31 @@ class ApiItem {
   const ApiItem({
     required this.id,
     required this.name,
+    this.code = '',
     this.variants = const [],
     this.drossTypeIds = const [],
     this.motherCoilIds = const [],
     this.parameterValues = const [],
     this.parameters = const [],
+    this.manualGrossEnabled = false,
+    this.manualGrossLabel = '',
   });
 
   final int id;
   final String name;
+  final String code;
   final List<ApiItem> variants;
   final List<int> drossTypeIds;
   final List<int> motherCoilIds;
   final List<String> parameterValues;
   final List<ProductParameter> parameters;
+  final bool manualGrossEnabled;
+  final String manualGrossLabel;
 
   factory ApiItem.fromJson(Map<String, dynamic> json) => ApiItem(
     id: int.tryParse('${json['id'] ?? 0}') ?? 0,
     name: '${json['name'] ?? json['label'] ?? ''}'.trim(),
+    code: '${json['code'] ?? json['line_code'] ?? ''}'.trim().toUpperCase(),
     variants: _list(json['variants']).map(ApiItem.fromJson).toList(),
     drossTypeIds: _ids(
       json['dross_types'] ??
@@ -38,20 +45,37 @@ class ApiItem {
     ),
     parameterValues: _parameterLabels(json['parameters']),
     parameters: _parameters(json['parameters']),
+    manualGrossEnabled: _bool(
+      json['manual_gross_enabled'] ?? json['manualGrossEnabled'],
+    ),
+    manualGrossLabel:
+        '${json['manual_gross_label'] ?? json['manualGrossLabel'] ?? ''}'
+            .trim(),
   );
 }
 
 class ProductParameter {
-  const ProductParameter({required this.name, required this.values});
+  const ProductParameter({
+    required this.name,
+    required this.values,
+    this.inputType = 'select',
+    this.unit = '',
+  });
 
   final String name;
   final List<String> values;
+  final String inputType;
+  final String unit;
+
+  bool get isManual => inputType == 'manual';
 }
 
 class CustomLabelField {
   const CustomLabelField({
     required this.key,
     required this.label,
+    this.elementType = 'text',
+    this.fallbackValue = '',
     this.fontSize,
     this.bold = false,
     this.alignment = '',
@@ -62,6 +86,8 @@ class CustomLabelField {
 
   final String key;
   final String label;
+  final String elementType;
+  final String fallbackValue;
   final double? fontSize;
   final bool bold;
   final String alignment;
@@ -72,6 +98,8 @@ class CustomLabelField {
   Map<String, dynamic> toJson() => {
     'key': key,
     'label': label,
+    'elementType': elementType,
+    if (fallbackValue.isNotEmpty) 'fallbackValue': fallbackValue,
     if (fontSize != null) 'fontSize': fontSize,
     'bold': bold,
     if (alignment.isNotEmpty) 'alignment': alignment,
@@ -122,6 +150,7 @@ class CustomLabel {
         template['elements'] ??
         template['columns'];
     final fields = _labelFields(fieldSource);
+    final appearance = _decodedMap(json['appearance']);
     final commandTemplate = _printerCommandTemplate(json, template);
     final rawLanguage =
         '${json['printer_language'] ?? json['command_language'] ?? json['language'] ?? json['printer_type'] ?? template['printer_language'] ?? template['language'] ?? ''}'
@@ -147,14 +176,16 @@ class CustomLabel {
       printerLanguage: printerLanguage,
       commandTemplate: commandTemplate,
       labelSize:
-          '${json['label_size'] ?? json['labelSize'] ?? template['label_size'] ?? template['labelSize'] ?? '75x75'}',
+          '${json['label_size'] ?? json['labelSize'] ?? (json['size'] is Map ? (json['size'] as Map)['key'] : json['size']) ?? template['label_size'] ?? template['labelSize'] ?? '75x75'}',
       borderStyle:
-          '${json['border_style'] ?? json['borderStyle'] ?? template['border_style'] ?? template['borderStyle'] ?? 'none'}'
+          '${json['border_style'] ?? json['borderStyle'] ?? appearance['border_style'] ?? appearance['borderStyle'] ?? template['border_style'] ?? template['borderStyle'] ?? 'none'}'
               .toLowerCase(),
       borderWidth:
           _optionalNumber(
             json['border_width'] ??
                 json['borderWidth'] ??
+                appearance['border_width'] ??
+                appearance['borderWidth'] ??
                 template['border_width'] ??
                 template['borderWidth'],
           )?.round() ??
@@ -283,6 +314,8 @@ List<CustomLabelField> _labelFields(dynamic source) {
         CustomLabelField(
           key: key,
           label: label,
+          elementType: '${item['type'] ?? 'text'}'.toLowerCase(),
+          fallbackValue: '${item['value'] ?? item['text'] ?? ''}',
           fontSize: _optionalNumber(
             item['font_size'] ??
                 item['fontSize'] ??
@@ -348,12 +381,16 @@ String _normalLabelKey(String value) {
         (match) => '${match.group(1)}_${match.group(2)}',
       )
       .toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+      .replaceAll(RegExp(r'^_+|_+$'), '');
   const aliases = {
     'barcode': 'id',
     'barcode_string': 'id',
     'barcode_value': 'id',
     'coil_id': 'id',
+    'serial_no': 'serial_number',
+    'serial_number': 'serial_number',
+    'sr_no': 'serial_number',
     'mother_coil_id': 'invoice',
     'parent_coil_id': 'invoice',
     'source_coil_id': 'invoice',
@@ -470,6 +507,9 @@ class WeightRecord {
     this.status,
     this.remarks,
     this.sourceReceipt,
+    this.productionLineId,
+    this.productionLineCode,
+    this.isTest = false,
   });
 
   final String id;
@@ -497,6 +537,9 @@ class WeightRecord {
   final String? status;
   final String? remarks;
   final String? sourceReceipt;
+  final int? productionLineId;
+  final String? productionLineCode;
+  final bool isTest;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -524,6 +567,9 @@ class WeightRecord {
     'status': status,
     'remarks': remarks,
     'sourceReceipt': sourceReceipt,
+    'productionLineId': productionLineId,
+    'productionLineCode': productionLineCode,
+    'isTest': isTest,
   };
 
   factory WeightRecord.fromJson(Map<String, dynamic> json) => WeightRecord(
@@ -560,6 +606,13 @@ class WeightRecord {
     status: _nullable(json['status']),
     remarks: _nullable(json['remarks']),
     sourceReceipt: _nullable(json['sourceReceipt'] ?? json['source_receipt']),
+    productionLineId: int.tryParse(
+      '${json['productionLineId'] ?? json['production_line_id'] ?? ''}',
+    ),
+    productionLineCode: _nullable(
+      json['productionLineCode'] ?? json['production_line_code'],
+    ),
+    isTest: json['isTest'] == true || json['isTest'] == 1,
   );
 
   WeightRecord withWeighbridge(WeighbridgeEntry entry) => WeightRecord(
@@ -588,6 +641,9 @@ class WeightRecord {
     status: entry.status,
     remarks: entry.remarks,
     sourceReceipt: sourceReceipt,
+    productionLineId: productionLineId,
+    productionLineCode: productionLineCode,
+    isTest: isTest,
   );
 }
 
@@ -678,6 +734,8 @@ class WeighbridgeEntry {
     required this.net,
     required this.status,
     required this.remarks,
+    this.inventoryPostingRequired = true,
+    this.inventoryPostingStatus = '',
     this.entryAt,
     this.exitAt,
   });
@@ -697,11 +755,16 @@ class WeighbridgeEntry {
   final double net;
   final String status;
   final String remarks;
+  final bool inventoryPostingRequired;
+  final String inventoryPostingStatus;
   final DateTime? entryAt;
   final DateTime? exitAt;
 
   factory WeighbridgeEntry.fromJson(Map<String, dynamic> json) {
     final bridge = json['weighbridge'];
+    final weights = json['weights'];
+    final statusValue = json['status'];
+    final posting = json['inventory_posting'];
     return WeighbridgeEntry(
       id: int.tryParse('${json['id'] ?? 0}') ?? 0,
       externalId: '${json['external_id'] ?? ''}',
@@ -720,11 +783,31 @@ class WeighbridgeEntry {
       driverPhone: '${json['driver_phone'] ?? ''}',
       partyName: '${json['party_name'] ?? ''}',
       materialName: '${json['material_name'] ?? ''}',
-      gross: _number(json['gross_weight'] ?? json['gross']),
-      tare: _number(json['tare_weight'] ?? json['tare']),
-      net: _number(json['net_weight'] ?? json['net']),
-      status: '${json['status'] ?? ''}',
+      gross: _number(
+        json['gross_weight'] ??
+            json['gross'] ??
+            (weights is Map ? weights['gross_kg'] : null),
+      ),
+      tare: _number(
+        json['tare_weight'] ??
+            json['tare'] ??
+            (weights is Map ? weights['tare_kg'] : null),
+      ),
+      net: _number(
+        json['net_weight'] ??
+            json['net'] ??
+            (weights is Map ? weights['net_kg'] : null),
+      ),
+      status: statusValue is Map
+          ? '${statusValue['key'] ?? ''}'
+          : '${statusValue ?? ''}',
       remarks: '${json['remarks'] ?? ''}',
+      inventoryPostingRequired: posting is Map
+          ? posting['required'] != false
+          : json['inventory_posting_required'] != false,
+      inventoryPostingStatus: posting is Map
+          ? '${posting['status'] ?? ''}'
+          : '${json['inventory_posting_status'] ?? ''}',
       entryAt: DateTime.tryParse('${json['entry_at'] ?? ''}'),
       exitAt: DateTime.tryParse('${json['exit_at'] ?? ''}'),
     );
@@ -775,6 +858,20 @@ class MasterData {
     rawMaterials: rawMaterials,
     productionLines: productionLines,
     babyProducts: products,
+    itemsByCategory: itemsByCategory,
+  );
+
+  MasterData withProductionLines(List<ApiItem> lines) => MasterData(
+    suppliers: suppliers,
+    customers: customers,
+    staff: staff,
+    weighbridges: weighbridges,
+    metalAlloys: metalAlloys,
+    drossTypes: drossTypes,
+    motherCoils: motherCoils,
+    rawMaterials: rawMaterials,
+    productionLines: lines,
+    babyProducts: babyProducts,
     itemsByCategory: itemsByCategory,
   );
 
@@ -847,6 +944,7 @@ List<int> _ids(dynamic value) {
 
 List<String> _parameterLabels(dynamic value) {
   return _parameters(value)
+      .where((parameter) => !parameter.isManual)
       .expand(
         (parameter) =>
             parameter.values.map((value) => '${parameter.name}: $value'),
@@ -873,6 +971,13 @@ List<ProductParameter> _parameters(dynamic value) {
         parameter['parameter_value'] ??
         parameter['values'] ??
         '';
+    final inputType =
+        '${parameter['input_type'] ?? parameter['inputType'] ?? parameter['type'] ?? 'select'}'
+                .toLowerCase()
+                .trim() ==
+            'manual'
+        ? 'manual'
+        : 'select';
     final values = rawValue is List
         ? rawValue
         : rawValue is String
@@ -891,14 +996,25 @@ List<ProductParameter> _parameters(dynamic value) {
       ].where((part) => part.isNotEmpty).join(' ');
       if (valueWithUnit.isNotEmpty) options.add(valueWithUnit);
     }
-    if (name.isNotEmpty && options.isNotEmpty) {
+    if (name.isNotEmpty && (inputType == 'manual' || options.isNotEmpty)) {
       parameters.add(
-        ProductParameter(name: name, values: options.toSet().toList()),
+        ProductParameter(
+          name: name,
+          values: options.toSet().toList(),
+          inputType: inputType,
+          unit: unit,
+        ),
       );
     }
   }
   return parameters;
 }
+
+bool _bool(dynamic value) =>
+    value == true ||
+    value == 1 ||
+    '${value ?? ''}'.trim().toLowerCase() == '1' ||
+    '${value ?? ''}'.trim().toLowerCase() == 'true';
 
 double _number(dynamic value) => double.tryParse('${value ?? 0}') ?? 0;
 String? _nullable(dynamic value) {

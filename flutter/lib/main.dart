@@ -371,6 +371,46 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
+  Future<void> labelPreview() async {
+    final preview = widget.controller.lastLabelPreview;
+    if (preview == null) {
+      widget.controller.showMessage('Create or reprint a coil label first.');
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Label preview'),
+        content: SizedBox(
+          width: 520,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Live record saved. No printer command was sent.',
+                style: TextStyle(color: green, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 16),
+              SelectableText('Coil ID: ${preview['id'] ?? '—'}'),
+              SelectableText('Product: ${preview['material'] ?? '—'}'),
+              SelectableText('Details: ${preview['variant'] ?? '—'}'),
+              SelectableText('Gross: ${preview['gross'] ?? 0} kg'),
+              SelectableText('Tare: ${preview['tare'] ?? 0} kg'),
+              SelectableText('Net: ${preview['net'] ?? 0} kg'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
@@ -540,9 +580,33 @@ class _HomeShellState extends State<HomeShell> {
                           ],
                         ),
                       ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text(
+                            'Manual Hardware',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Switch(
+                            value: controller.testMode,
+                            activeThumbColor: Colors.orange,
+                            onChanged: controller.setTestMode,
+                          ),
+                        ],
+                      ),
+                      if (controller.testMode)
+                        IconButton.filledTonal(
+                          onPressed: labelPreview,
+                          icon: const Icon(Icons.preview_outlined),
+                          tooltip: 'View last live label preview',
+                        ),
+                      const SizedBox(width: 8),
                       _DeviceButton(
                         role: 'scale',
-                        connected: controller.hardwareState.scaleConnected,
+                        connected: controller.weightAvailable,
                         icon: Icons.scale_rounded,
                         onTap: () => deviceDialog('scale'),
                       ),

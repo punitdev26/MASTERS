@@ -248,7 +248,10 @@ class DashboardPage extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           RecordTable(
-            records: controller.records.take(8).toList(),
+            records: controller.records
+                .where((record) => !record.isTest)
+                .take(8)
+                .toList(),
             title: 'Recent operations',
             transactions: controller.inventoryTransactions,
           ),
@@ -341,13 +344,13 @@ class _TruckEntryPageState extends State<TruckEntryPage> {
               variant: variant,
               truck: truck.text,
               weighbridge: weighbridge,
-              weight: widget.controller.hardwareState.liveWeight,
+              weight: widget.controller.liveWeight,
             ),
           ),
         ),
         TruckDetailsTable(
           records: widget.controller.records
-              .where((r) => r.type == 'Truck Entry')
+              .where((r) => r.type == 'Truck Entry' && !r.isTest)
               .toList(),
           apiEntries: widget.controller.weighbridgeEntries,
           title: 'Truck entry records',
@@ -396,7 +399,7 @@ class _TruckExitPageState extends State<TruckExitPage> {
         .map((entry) => entry.receipt)
         .toSet();
     final exitedReceipts = widget.controller.records
-        .where((item) => item.type == 'Truck Exit')
+        .where((item) => item.type == 'Truck Exit' && !item.isTest)
         .map((item) => item.sourceReceipt)
         .whereType<String>()
         .toSet();
@@ -404,6 +407,7 @@ class _TruckExitPageState extends State<TruckExitPage> {
         .where(
           (item) =>
               item.type == 'Truck Entry' &&
+              !item.isTest &&
               !completedReceipts.contains(item.receipt) &&
               !exitedReceipts.contains(item.receipt),
         )
@@ -489,14 +493,14 @@ class _TruckExitPageState extends State<TruckExitPage> {
               mode: mode,
               dispatchType: dispatchType,
               customer: customer,
-              exitWeight: widget.controller.hardwareState.liveWeight,
+              exitWeight: widget.controller.liveWeight,
             ),
           ),
         ),
         RecordTable(records: inbound, title: 'Available truck entries'),
         TruckDetailsTable(
           records: widget.controller.records
-              .where((item) => item.type == 'Truck Exit')
+              .where((item) => item.type == 'Truck Exit' && !item.isTest)
               .toList(),
           apiEntries: widget.controller.weighbridgeEntries,
           title: 'Truck exit records',
@@ -515,7 +519,11 @@ class ScrapPage extends StatefulWidget {
 }
 
 class _ScrapPageState extends State<ScrapPage> {
-  String mode = 'Scrap yard to line', staff = '', line = '', material = '';
+  String mode = 'Scrap yard to line',
+      staff = '',
+      line = '',
+      material = '',
+      motherId = '';
   final tare = TextEditingController();
   @override
   void dispose() {
@@ -532,6 +540,24 @@ class _ScrapPageState extends State<ScrapPage> {
       material,
       _names(data.itemsByCategory['scrap'] ?? const []),
     );
+    final selectedLine = data.productionLines
+        .where((item) => item.name == line)
+        .firstOrNull;
+    final motherCoils = widget.controller.selectableMotherCoils
+        .where(
+          (record) =>
+              mode == 'Production line to scrap' &&
+              (selectedLine == null ||
+                  record.productionLineId == selectedLine.id ||
+                  record.variant.toLowerCase() ==
+                      selectedLine.name.toLowerCase()),
+        )
+        .toList();
+    final motherIds = motherCoils.map((record) => record.id).toList();
+    motherId = _valid(motherId, motherIds);
+    final selectedMotherCoil = motherCoils
+        .where((record) => record.id == motherId)
+        .firstOrNull;
     return _WorkflowPage(
       eyebrow: 'INTERNAL MOVEMENT',
       title: 'Scrap weighing',
@@ -542,7 +568,7 @@ class _ScrapPageState extends State<ScrapPage> {
           recordType: 'Scrap Weight',
         ),
         _Segmented(
-          values: const ['Scrap yard to line', 'Line to scrap yard'],
+          values: const ['Scrap yard to line', 'Production line to scrap'],
           value: mode,
           onChanged: (v) => setState(() => mode = v),
         ),
@@ -559,7 +585,10 @@ class _ScrapPageState extends State<ScrapPage> {
               label: 'Production line',
               value: line,
               options: _names(data.productionLines),
-              onChanged: (v) => setState(() => line = v),
+              onChanged: (v) => setState(() {
+                line = v;
+                motherId = '';
+              }),
             ),
             _SelectField(
               label: 'Raw material',
@@ -567,30 +596,47 @@ class _ScrapPageState extends State<ScrapPage> {
               options: _names(data.itemsByCategory['scrap'] ?? const []),
               onChanged: (v) => setState(() => material = v),
             ),
+            if (mode == 'Production line to scrap')
+              _SelectField(
+                label: 'Mother Coil ID',
+                value: motherId,
+                options: motherIds,
+                onChanged: (v) => setState(() => motherId = v),
+              ),
           ],
         ),
+        if (selectedMotherCoil != null)
+          Card(
+            color: const Color(0xFFEAF7F0),
+            child: ListTile(
+              leading: const Icon(Icons.inventory_2_outlined, color: green),
+              title: Text(selectedMotherCoil.id),
+              subtitle: Text(
+                '${_weight(widget.controller.motherCoilRemaining(selectedMotherCoil))} kg remaining in selected Mother Coil',
+              ),
+            ),
+          ),
         WeightPanel(controller: widget.controller, tare: tare),
         _SaveBar(
           label: 'Save scrap weight',
           saving:
               widget.controller.saving || widget.controller.transactionUpdating,
-          enabled:
-              widget.controller.activeTransactionId('Scrap Weight') != null,
+          enabled: true,
           onSave: () => _save(
             context,
-            () => widget.controller.saveRecord(
-              type: 'Scrap Weight',
-              invoice: 'INTERNAL',
+            () => widget.controller.saveScrapWeight(
+              mode: mode,
+              line: line,
               material: material,
-              variant: '$mode · $line',
-              gross: widget.controller.hardwareState.liveWeight,
+              gross: widget.controller.liveWeight,
               tare: _tare(tare),
+              motherCoil: selectedMotherCoil,
             ),
           ),
         ),
         RecordTable(
           records: widget.controller.records
-              .where((r) => r.type == 'Scrap Weight')
+              .where((r) => r.type == 'Scrap Weight' && !r.isTest)
               .toList(),
           title: 'Scrap weighing records',
           transactions: widget.controller.inventoryTransactions,
@@ -662,8 +708,7 @@ class _DrossPageState extends State<DrossPage> {
           label: 'Save dross',
           saving:
               widget.controller.saving || widget.controller.transactionUpdating,
-          enabled:
-              widget.controller.activeTransactionId('Dross Weight') != null,
+          enabled: true,
           onSave: () => _save(
             context,
             () => widget.controller.saveRecord(
@@ -671,14 +716,14 @@ class _DrossPageState extends State<DrossPage> {
               invoice: 'DROSS',
               material: dross,
               variant: line,
-              gross: widget.controller.hardwareState.liveWeight,
+              gross: widget.controller.liveWeight,
               tare: _tare(tare),
             ),
           ),
         ),
         RecordTable(
           records: widget.controller.records
-              .where((r) => r.type == 'Dross Weight')
+              .where((r) => r.type == 'Dross Weight' && !r.isTest)
               .toList(),
           title: 'Dross records',
           transactions: widget.controller.inventoryTransactions,
@@ -698,6 +743,7 @@ class LineOutputPage extends StatefulWidget {
 
 class _LineOutputPageState extends State<LineOutputPage> {
   String line = '', coil = '', alloy = '', labelFormatId = '';
+  bool printLabel = true;
   final tare = TextEditingController();
   @override
   void dispose() {
@@ -758,36 +804,47 @@ class _LineOutputPageState extends State<LineOutputPage> {
               options: _names(data.metalAlloys),
               onChanged: (v) => setState(() => alloy = v),
             ),
-            _CustomLabelFormatField(
-              value: labelFormatId,
-              formats: labelFormats,
-              onChanged: (value) => setState(() => labelFormatId = value),
+            if (printLabel)
+              _CustomLabelFormatField(
+                value: labelFormatId,
+                formats: labelFormats,
+                onChanged: (value) => setState(() => labelFormatId = value),
+              ),
+            SwitchListTile(
+              value: printLabel,
+              onChanged: (value) => setState(() => printLabel = value),
+              title: const Text('Print mother coil label'),
+              subtitle: const Text('Turn off to save stock without printing.'),
+              contentPadding: EdgeInsets.zero,
             ),
           ],
         ),
         WeightPanel(controller: widget.controller, tare: tare),
         _SaveBar(
-          label: 'Save and print mother coil output',
+          label: printLabel
+              ? 'Save and print mother coil output'
+              : 'Save mother coil output',
           saving:
               widget.controller.saving || widget.controller.transactionUpdating,
-          enabled: widget.controller.activeTransactionId('Line Output') != null,
-          onSave: () => _save(
-            context,
-            () => widget.controller.saveRecord(
-              type: 'Line Output',
-              invoice: coil,
-              material: alloy,
-              variant: line,
-              gross: widget.controller.hardwareState.liveWeight,
+          enabled: true,
+          onSave: () => _save(context, () {
+            if (selectedLine == null) {
+              throw ApiException('Select a production line.');
+            }
+            return widget.controller.saveLineOutput(
+              line: selectedLine,
+              coil: coil,
+              alloy: alloy,
+              gross: widget.controller.liveWeight,
               tare: _tare(tare),
-              print: true,
               labelFormat: labelFormat,
-            ),
-          ),
+              printLabel: printLabel,
+            );
+          }),
         ),
         RecordTable(
           records: widget.controller.records
-              .where((r) => r.type == 'Line Output')
+              .where((r) => r.type == 'Line Output' && !r.isTest)
               .toList(),
           title: 'Mother coil outputs',
           transactions: widget.controller.inventoryTransactions,
@@ -946,7 +1003,7 @@ class _DispatchPageState extends State<DispatchPage> {
         ),
         RecordTable(
           records: widget.controller.records
-              .where((r) => r.type == 'Dispatch')
+              .where((r) => r.type == 'Dispatch' && !r.isTest)
               .toList(),
           title: 'Dispatch records',
           transactions: widget.controller.inventoryTransactions,
@@ -965,11 +1022,18 @@ class BabyInwardPage extends StatefulWidget {
 
 class _BabyInwardPageState extends State<BabyInwardPage> {
   String motherId = '', product = '', labelFormatId = '';
+  String lastBabyCoilId = '';
   final Map<String, String> parameterSelections = {};
+  final Map<String, TextEditingController> manualParameterControllers = {};
   final tare = TextEditingController();
+  final manualGross = TextEditingController();
   @override
   void dispose() {
     tare.dispose();
+    manualGross.dispose();
+    for (final controller in manualParameterControllers.values) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
@@ -982,16 +1046,34 @@ class _BabyInwardPageState extends State<BabyInwardPage> {
         .firstOrNull;
     final parameters =
         selectedProduct?.parameters ?? const <ProductParameter>[];
-    for (final parameter in parameters) {
+    final selectParameters = parameters
+        .where((parameter) => !parameter.isManual)
+        .toList();
+    final manualParameters = parameters
+        .where((parameter) => parameter.isManual)
+        .toList();
+    for (final parameter in selectParameters) {
       final selectedValue = parameterSelections[parameter.name] ?? '';
       if (!parameter.values.contains(selectedValue)) {
         parameterSelections[parameter.name] = '';
       }
     }
     parameterSelections.removeWhere(
-      (name, _) => !parameters.any((parameter) => parameter.name == name),
+      (name, _) => !selectParameters.any((parameter) => parameter.name == name),
     );
-    final motherCoils = widget.controller.availableMotherCoils;
+    for (final parameter in manualParameters) {
+      manualParameterControllers.putIfAbsent(
+        parameter.name,
+        () => TextEditingController(),
+      );
+    }
+    final staleManualControllers = manualParameterControllers.keys
+        .where((name) => !manualParameters.any((p) => p.name == name))
+        .toList();
+    for (final name in staleManualControllers) {
+      manualParameterControllers.remove(name)?.dispose();
+    }
+    final motherCoils = widget.controller.selectableMotherCoils;
     final motherIds = motherCoils.map((record) => record.id).toList();
     motherId = _valid(motherId, motherIds);
     final labelFormats = widget.controller.customLabels;
@@ -1005,6 +1087,15 @@ class _BabyInwardPageState extends State<BabyInwardPage> {
     final selected = motherCoils
         .where((record) => record.id == motherId)
         .firstOrNull;
+    final grossLabel =
+        selectedProduct?.manualGrossLabel.trim().isNotEmpty == true
+        ? selectedProduct!.manualGrossLabel.trim()
+        : 'Packing Weight';
+    final scaleNet = widget.controller.liveWeight - _tare(tare);
+    final additionalWeight = selectedProduct?.manualGrossEnabled == true
+        ? _tare(manualGross)
+        : 0.0;
+    final labelGross = scaleNet + additionalWeight;
     return _WorkflowPage(
       eyebrow: 'BABY COIL PRODUCTION',
       title: 'Baby inward',
@@ -1024,16 +1115,32 @@ class _BabyInwardPageState extends State<BabyInwardPage> {
               onChanged: (v) => setState(() {
                 product = v;
                 parameterSelections.clear();
+                manualGross.clear();
+                lastBabyCoilId = '';
+                for (final controller in manualParameterControllers.values) {
+                  controller.dispose();
+                }
+                manualParameterControllers.clear();
               }),
             ),
-            if (parameters.isNotEmpty)
+            if (selectParameters.isNotEmpty)
               _ProductParameterList(
-                parameters: parameters,
+                parameters: selectParameters,
                 selections: parameterSelections,
                 onSelected: (name, value) =>
                     setState(() => parameterSelections[name] = value),
               ),
-            _SelectField(
+            for (final parameter in manualParameters)
+              TextField(
+                controller: manualParameterControllers[parameter.name],
+                decoration: InputDecoration(
+                  labelText:
+                      '${parameter.name}${parameter.unit.isNotEmpty ? ' (${parameter.unit})' : ''} *',
+                  hintText: 'Enter ${parameter.name}',
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+            _SearchableSelectField(
               label: 'Available Mother Coil ID',
               value: motherId,
               options: motherIds,
@@ -1047,13 +1154,26 @@ class _BabyInwardPageState extends State<BabyInwardPage> {
           ],
         ),
         WeightPanel(controller: widget.controller, tare: tare),
+        if (selectedProduct?.manualGrossEnabled == true ||
+            manualParameters.isNotEmpty ||
+            lastBabyCoilId.isNotEmpty)
+          _BabyInwardSummaryCard(
+            selectedMotherCoilId: motherId,
+            generatedBabyCoilId: lastBabyCoilId,
+            scaleNet: scaleNet,
+            manualGrossLabel: grossLabel,
+            additionalWeight: additionalWeight,
+            labelGross: labelGross,
+            showManualGross: selectedProduct?.manualGrossEnabled == true,
+            manualGrossController: manualGross,
+          ),
         _SaveBar(
           label: 'Save and print baby inward',
           saving:
               widget.controller.saving || widget.controller.transactionUpdating,
-          enabled: widget.controller.activeTransactionId('Baby Inward') != null,
-          onSave: () => _save(context, () {
-            final missing = parameters
+          enabled: true,
+          onSave: () => _save(context, () async {
+            final missing = selectParameters
                 .where(
                   (parameter) =>
                       (parameterSelections[parameter.name] ?? '').isEmpty,
@@ -1062,22 +1182,44 @@ class _BabyInwardPageState extends State<BabyInwardPage> {
             if (missing != null) {
               throw ApiException('Select ${missing.name}.');
             }
-            return widget.controller.saveBabyInward(
+            final manualValues = <String, String>{};
+            for (final parameter in manualParameters) {
+              final value =
+                  manualParameterControllers[parameter.name]?.text.trim() ?? '';
+              if (value.isEmpty) {
+                throw ApiException('Enter ${parameter.name}.');
+              }
+              manualValues[parameter.name] = parameter.unit.isEmpty
+                  ? value
+                  : '$value ${parameter.unit}';
+            }
+            if (selectedProduct?.manualGrossEnabled == true &&
+                manualGross.text.trim().isEmpty) {
+              throw ApiException('Enter $grossLabel.');
+            }
+            final record = await widget.controller.saveBabyInward(
               motherCoil: selected,
               product: product,
               productParameters: {
-                for (final parameter in parameters)
+                for (final parameter in selectParameters)
                   parameter.name: parameterSelections[parameter.name]!,
+                ...manualValues,
               },
-              gross: widget.controller.hardwareState.liveWeight,
+              manualGrossLabel: grossLabel,
+              additionalGrossWeight: selectedProduct?.manualGrossEnabled == true
+                  ? _tare(manualGross)
+                  : 0,
+              gross: widget.controller.liveWeight,
               tare: _tare(tare),
               labelFormat: labelFormat,
             );
+            if (mounted) setState(() => lastBabyCoilId = record.id);
+            return record;
           }),
         ),
         RecordTable(
           records: widget.controller.records
-              .where((r) => r.type == 'Baby Inward')
+              .where((r) => r.type == 'Baby Inward' && !r.isTest)
               .toList(),
           title: 'Baby inward records',
           transactions: widget.controller.inventoryTransactions,
@@ -1261,13 +1403,19 @@ class TruckWeightPanel extends StatelessWidget {
                     title: 'Weighing section',
                   ),
                 ),
-                _ScaleStatus(state: state),
+                _ScaleStatus(state: state, testMode: controller.testMode),
               ],
             ),
             const SizedBox(height: 14),
+            if (controller.testMode) ...[
+              _TestWeightField(controller: controller),
+              const SizedBox(height: 12),
+            ],
             _WeightBox(
               title: title,
-              value: state.scaleConnected ? _weight(state.liveWeight) : '—',
+              value: controller.weightAvailable
+                  ? _weight(controller.liveWeight)
+                  : '—',
               color: const Color(0xFF193E2D),
               valueColor: Colors.white,
               caption: 'Continuous live truck weight',
@@ -1310,17 +1458,21 @@ class WeightPanel extends StatelessWidget {
                       title: 'Weighing section',
                     ),
                   ),
-                  _ScaleStatus(state: state),
+                  _ScaleStatus(state: state, testMode: controller.testMode),
                 ],
               ),
               const SizedBox(height: 14),
+              if (controller.testMode) ...[
+                _TestWeightField(controller: controller),
+                const SizedBox(height: 12),
+              ],
               Row(
                 children: [
                   Expanded(
                     flex: hasTare ? 1 : 2,
                     child: _WeightBox(
                       title: 'Gross weight',
-                      value: state.scaleConnected ? _weight(gross) : '—',
+                      value: controller.weightAvailable ? _weight(gross) : '—',
                       color: hasTare
                           ? const Color(0xFFF1FAF5)
                           : const Color(0xFF193E2D),
@@ -1413,17 +1565,58 @@ class WeightPanel extends StatelessWidget {
 }
 
 class _ScaleStatus extends StatelessWidget {
-  const _ScaleStatus({required this.state});
+  const _ScaleStatus({required this.state, required this.testMode});
   final HardwareState state;
+  final bool testMode;
   @override
   Widget build(BuildContext context) => Chip(
     avatar: Icon(
       Icons.circle,
       size: 9,
-      color: state.scaleConnected ? Colors.green : Colors.grey,
+      color: testMode || state.scaleConnected ? Colors.orange : Colors.grey,
     ),
     label: Text(
-      state.scaleConnected ? 'Live from ${state.scaleName}' : 'Scale offline',
+      testMode
+          ? 'LIVE · Manual weight'
+          : state.scaleConnected
+          ? 'Live from ${state.scaleName}'
+          : 'Scale offline',
+    ),
+  );
+}
+
+class _TestWeightField extends StatefulWidget {
+  const _TestWeightField({required this.controller});
+  final AppController controller;
+
+  @override
+  State<_TestWeightField> createState() => _TestWeightFieldState();
+}
+
+class _TestWeightFieldState extends State<_TestWeightField> {
+  late final TextEditingController input = TextEditingController(
+    text: widget.controller.liveWeight > 0
+        ? widget.controller.liveWeight.toStringAsFixed(3)
+        : '',
+  );
+
+  @override
+  void dispose() {
+    input.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    controller: input,
+    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    onChanged: (value) =>
+        widget.controller.setTestWeight(double.tryParse(value) ?? 0),
+    decoration: const InputDecoration(
+      labelText: 'Manual gross/live weight (Live sync)',
+      hintText: 'Enter simulated scale weight',
+      suffixText: 'kg',
+      prefixIcon: Icon(Icons.science_outlined),
     ),
   );
 }
@@ -2116,6 +2309,175 @@ class _ProductParameterList extends StatelessWidget {
   }
 }
 
+class _BabyInwardSummaryCard extends StatelessWidget {
+  const _BabyInwardSummaryCard({
+    required this.selectedMotherCoilId,
+    required this.generatedBabyCoilId,
+    required this.scaleNet,
+    required this.manualGrossLabel,
+    required this.additionalWeight,
+    required this.labelGross,
+    required this.showManualGross,
+    required this.manualGrossController,
+  });
+
+  final String selectedMotherCoilId;
+  final String generatedBabyCoilId;
+  final double scaleNet;
+  final String manualGrossLabel;
+  final double additionalWeight;
+  final double labelGross;
+  final bool showManualGross;
+  final TextEditingController manualGrossController;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: manualGrossController,
+    builder: (context, _) => Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _SectionTitle(
+              eyebrow: 'BABY COIL TRACEABILITY',
+              title: 'Generated ID and label weight',
+            ),
+            const SizedBox(height: 12),
+            if (showManualGross) ...[
+              TextField(
+                controller: manualGrossController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: '$manualGrossLabel *',
+                  helperText:
+                      'Used for label gross only. Mother Coil deduction uses scale net.',
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                _InfoPill(
+                  label: 'Selected MC',
+                  value: selectedMotherCoilId.isEmpty
+                      ? 'Select Mother Coil'
+                      : selectedMotherCoilId,
+                ),
+                _InfoPill(
+                  label: 'Generated BC ID',
+                  value: generatedBabyCoilId.isEmpty
+                      ? 'After save'
+                      : generatedBabyCoilId,
+                ),
+                _InfoPill(
+                  label: 'MC deduction',
+                  value: '${_weight(scaleNet)} kg',
+                ),
+                if (showManualGross)
+                  _InfoPill(
+                    label: manualGrossLabel,
+                    value: '${_weight(additionalWeight)} kg',
+                  ),
+                if (showManualGross)
+                  _InfoPill(
+                    label: 'Label gross',
+                    value: '${_weight(labelGross)} kg',
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _InfoPill extends StatelessWidget {
+  const _InfoPill({required this.label, required this.value});
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+    decoration: BoxDecoration(
+      color: const Color(0xFFF0F7F2),
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: const Color(0xFFCDE3D5)),
+    ),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label.toUpperCase(),
+          style: const TextStyle(
+            color: green,
+            fontSize: 10,
+            letterSpacing: .7,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(value, style: const TextStyle(fontWeight: FontWeight.w800)),
+      ],
+    ),
+  );
+}
+
+class _SearchableSelectField extends StatelessWidget {
+  const _SearchableSelectField({
+    required this.label,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+  });
+
+  final String label, value;
+  final List<String> options;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final uniqueOptions = options.toSet().toList();
+    return Autocomplete<String>(
+      key: ValueKey('$label-$value-${uniqueOptions.length}'),
+      initialValue: TextEditingValue(text: value),
+      optionsBuilder: (text) {
+        final query = text.text.trim().toLowerCase();
+        if (query.isEmpty) return uniqueOptions.take(25);
+        return uniqueOptions
+            .where((option) => option.toLowerCase().contains(query))
+            .take(25);
+      },
+      onSelected: onChanged,
+      fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) =>
+          TextField(
+            controller: controller,
+            focusNode: focusNode,
+            decoration: InputDecoration(
+              labelText: label,
+              hintText: uniqueOptions.isEmpty
+                  ? 'No Mother Coil stock available'
+                  : 'Search or scan Mother Coil ID',
+              suffixIcon: const Icon(Icons.search_rounded),
+            ),
+            onChanged: (text) {
+              if (uniqueOptions.contains(text)) onChanged(text);
+            },
+            onSubmitted: (text) {
+              if (uniqueOptions.contains(text)) onChanged(text);
+            },
+          ),
+    );
+  }
+}
+
 class _SelectField extends StatelessWidget {
   const _SelectField({
     required this.label,
@@ -2282,14 +2644,21 @@ class _TransactionBar extends StatelessWidget {
     final active = transactionId != null;
     final busy = controller.transactionUpdating || controller.saving;
     return Card(
-      color: active ? const Color(0xFFEAF7F0) : const Color(0xFFFFF7E8),
+      color: active ? const Color(0xFFEAF7F0) : const Color(0xFFFFE8C2),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: active ? green : const Color(0xFFF08A24),
+          width: active ? 1 : 2,
+        ),
+      ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
         child: Row(
           children: [
             Icon(
               active ? Icons.play_circle_fill : Icons.pause_circle_outline,
-              color: active ? green : const Color(0xFF9A6A00),
+              color: active ? green : const Color(0xFFD96700),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -2306,7 +2675,7 @@ class _TransactionBar extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     transactionId ??
-                        'Start a transaction before saving or printing entries.',
+                        'Optional: start now, or the first Save will start it automatically.',
                     style: const TextStyle(
                       fontSize: 10,
                       color: Color(0xFF68756E),
@@ -2324,7 +2693,11 @@ class _TransactionBar extends StatelessWidget {
                       () => controller.startTransaction(recordType),
                     ),
               icon: const Icon(Icons.play_arrow),
-              label: const Text('Start'),
+              label: const Text('Start transaction'),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFD96700),
+                foregroundColor: Colors.white,
+              ),
             ),
             const SizedBox(width: 8),
             OutlinedButton.icon(
@@ -2369,7 +2742,7 @@ class _SaveBar extends StatelessWidget {
                 Text(
                   enabled
                       ? 'All required fields are ready'
-                      : 'Start transaction to enable saving',
+                      : 'Complete the required fields to save',
                   style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
